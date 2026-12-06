@@ -364,20 +364,20 @@ function Angebot({
             <LeistungsListe titel="Nicht enthalten" eintraege={produkt.nichtEnthalten} gedaempft />
           ) : null}
 
-          <Box
-            px={4}
-            py={3}
-            bg="rgba(255, 255, 255, 0.02)"
-            border="1px solid var(--cc-line)"
-            borderRadius="10px"
-            fontSize="14px"
-            color="var(--cc-text-2)"
-            lineHeight={1.6}
-          >
-            {a.istAbo
-              ? "Läuft monatlich und ist jederzeit zum Ende des laufenden Monats kündbar."
-              : `${zugabe.length ? "Plattform, Kurse und Trading Journal gibt es kostenlos dazu, dauerhaft." : produkt.journalMonate === null ? "Plattform, Kurse und Trading Journal bleiben dauerhaft offen." : `Plattform und Kurse bleiben dauerhaft offen, das Trading Journal ${produkt.journalMonate === 1 ? "einen Monat" : `${produkt.journalMonate} Monate`} ab Kauf.`} Der Live-Zugang läuft ${produkt.liveMonate === 1 ? "einen Monat" : `${produkt.liveMonate} Monate`} ab Kauf; danach kannst du das Live-Trading mit dem Live-Trading-Abo für ${euro(PRODUKTE.live.preisCents)} im Monat verlängern.`}
-          </Box>
+          {a.istAbo ? (
+            <Box
+              px={4}
+              py={3}
+              bg="rgba(255, 255, 255, 0.02)"
+              border="1px solid var(--cc-line)"
+              borderRadius="10px"
+              fontSize="14px"
+              color="var(--cc-text-2)"
+              lineHeight={1.6}
+            >
+              Läuft monatlich und ist jederzeit zum Ende des laufenden Monats kündbar.
+            </Box>
+          ) : null}
 
           {zeigeGarantie ? (
             <Flex gap={3} align="flex-start" fontSize="14px" color="var(--cc-text-soft)" lineHeight={1.6}>
