@@ -13,6 +13,7 @@ import { FunnelKopfleiste, MobilAktionsleiste, VideoSchein } from "../funnel-rah
 import { GoldGlowDivider } from "../GoldGlowDivider";
 import { heroRise, Reveal } from "../landing-ui";
 import { CallBuchungKnopf, CallBuchungProvider, useCallBuchung } from "./CallBuchung";
+import { zaehleBesuch } from "@/lib/tracking/besuch-client";
 import { akzentGold, readCallTracking } from "./call-ui";
 import { EmreBrief } from "./EmreBrief";
 import { CommunityEinblicke } from "../training/CommunityEinblicke";
@@ -68,6 +69,8 @@ export function CallFunnelClient({
   // Visit-Tracking (einmal pro Mount) — reines Fire-and-forget wie auf `/termin`.
   useEffect(() => {
     if (vorschau) return;
+    // Herkunft merken (auch für die Lead-Anlage) und den Besuch je Tracking-Link zählen.
+    zaehleBesuch("call");
     const t = readCallTracking();
     try {
       fetch("/api/discord-funnel/visit", {

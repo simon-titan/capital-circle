@@ -320,9 +320,11 @@ export default function DatenschutzPage() {
       </p>
       <ul>
         <li>
-          Beim Aufruf unserer Discord- und Terminseiten speichern wir eine zufällige Sitzungskennung,
-          Kampagnenparameter (<code>utm_*</code>) und die verweisende Seite, beim Vorstellungsvideo zusätzlich, wie
-          lange und wie weit du es angesehen hast.
+          Beim Aufruf unserer Discord- und Terminseiten, der Bewerbungsseite (<code>/training</code>) und der Seite
+          zum Analysegespräch (<code>/call</code>) speichern wir eine zufällige Sitzungskennung,
+          Kampagnenparameter (<code>utm_*</code>) und die verweisende Seite (auf <code>/training</code> und{" "}
+          <code>/call</code> nur den Namen der Website), beim Vorstellungsvideo zusätzlich, wie lange und wie weit du
+          es angesehen hast. So sehen wir, wie viele Besuche und Bewerbungen ein Werbelink gebracht hat.
         </li>
         <li>Über eigene Tracking-Links zählen wir Aufrufe und Bewerbungen je Link.</li>
         <li>

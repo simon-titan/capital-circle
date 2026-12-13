@@ -4,6 +4,7 @@ import { Box, Heading, Stack, Text } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 import type { LeadFunnelTracking } from "@/components/marketing/DiscordQuestionsModal";
 import { getOrCreateSessionId } from "@/lib/discord-funnel/video-tracking";
+import { leseHerkunft } from "@/lib/training/herkunft";
 import { FunnelEyebrow, GoldWord } from "../DiscordFunnelChrome";
 import { Reveal } from "../landing-ui";
 
@@ -115,8 +116,10 @@ export function CallSektion({
 
 /**
  * Tracking-Schnappschuss für Visit und Lead-Anlage (gleiche Form wie in
- * `TerminDirectClient`). Ohne UTM in der Adresse steht `call-funnel` als
- * utm_source — so taucht die Seite im Admin als eigener Kanal auf.
+ * `TerminDirectClient`). Ohne UTM in der Adresse gilt die gemerkte Herkunft
+ * (`merkeHerkunft`, auch von `/training`, 30 Tage) — wer über einen
+ * Instagram-Link auf `/training` kam und später `/call` öffnet, bleibt
+ * Instagram. Erst ohne beides steht `call-funnel` als utm_source.
  */
 export function readCallTracking(): LeadFunnelTracking {
   let params: URLSearchParams | null = null;
@@ -128,6 +131,18 @@ export function readCallTracking(): LeadFunnelTracking {
     // window/document nicht verfügbar
   }
   const p = (key: string) => params?.get(key) ?? null;
+  const gemerkt = p("utm_source") ? null : leseHerkunft();
+  if (gemerkt?.utm_source || gemerkt?.referrer) {
+    return {
+      session_id: getOrCreateSessionId(),
+      utm_source: gemerkt.utm_source ?? CALL_LEAD_SOURCE,
+      utm_medium: gemerkt.utm_medium,
+      utm_campaign: gemerkt.utm_campaign,
+      utm_content: gemerkt.utm_content,
+      utm_term: gemerkt.utm_term,
+      referrer: gemerkt.referrer ?? referrer,
+    };
+  }
   return {
     session_id: getOrCreateSessionId(),
     utm_source: p("utm_source") ?? CALL_LEAD_SOURCE,

@@ -1,4 +1,4 @@
-import type { Kanal } from "@/config/training";
+import { KANAELE, type Kanal } from "@/config/training";
 
 /**
  * Herkunft einer Registrierung über `/training` (Board, Spalte 1: YouTube,
@@ -26,23 +26,87 @@ export type Herkunft = {
 const SCHLUESSEL = "cc_training_herkunft";
 const GUELTIG_MS = 30 * 86_400_000;
 
-/** Kanal aus UTM-Quelle und Referrer. Rein, läuft auf Server und Client. */
+/**
+ * Erkennungsmuster je Kanal: `quelle` prüft `utm_source`, `host` den Referrer.
+ * Reihenfolge zählt nur innerhalb einer Stufe (erst Quelle, dann Referrer).
+ */
+const MUSTER: { kanal: Kanal; quelle: RegExp; host: RegExp }[] = [
+  { kanal: "youtube", quelle: /youtube|youtu\.?be|^yt/, host: /youtube\.com$|youtu\.be$/ },
+  { kanal: "instagram", quelle: /instagram|^insta|^ig($|[_-])/, host: /instagram\.com$|manychat\.com$/ },
+  { kanal: "tiktok", quelle: /tiktok|^tt($|[_-])/, host: /tiktok\.com$/ },
+  { kanal: "telegram", quelle: /telegram|^tg($|[_-])/, host: /^t\.me$|telegram\.(org|me)$/ },
+  { kanal: "whatsapp", quelle: /whatsapp|^wa($|[_-])/, host: /whatsapp\.com$|^wa\.me$/ },
+  { kanal: "facebook", quelle: /facebook|^fb($|[_-])|^meta$/, host: /facebook\.com$|^fb\.(com|me)$/ },
+  { kanal: "podcast", quelle: /podcast|spotify|^apple$/, host: /spotify\.com$|podcasts\.apple\.com$|anchor\.fm$/ },
+  { kanal: "google", quelle: /google/, host: /(^|\.)google\.[a-z.]+$/ },
+  { kanal: "email", quelle: /mail|newsletter/, host: /^(mail|outlook)\./ },
+  { kanal: "empfehlung", quelle: /empfehlung|referral|^ref$/, host: /^$/ },
+];
+
+/**
+ * Werte, die unsere eigenen Seiten als „ohne UTM“ eintragen (`/call` und
+ * `/termin` setzen `call-funnel` bzw. `termin-direkt`, Calendly
+ * `capital-circle`). Sie sagen nichts über den Kanal.
+ */
+const EIGENE_QUELLEN = /^(call-funnel|termin-direkt|termin_direct|call_funnel|capital-circle|discord-funnel)$/;
+
+/**
+ * Kanal aus UTM-Quelle und Referrer. Rein, läuft auf Server und Client.
+ *
+ * **`utm_source` hat Vorrang.** Bis 13.12.2026 lief ein gemeinsamer Test über
+ * Quelle und Referrer, Instagram vor TikTok — ein TikTok-Link
+ * (`utm_source=tiktok`), der im Instagram-Browser geöffnet wurde
+ * (`l.instagram.com`), zählte als Instagram. Erst wenn die Quelle nichts
+ * Bekanntes ist (`dm`, `story`, …), entscheidet der Referrer.
+ */
 export function ermittleKanal(utmSource: string | null | undefined, referrer: string | null | undefined): Kanal {
-  const q = `${utmSource ?? ""}`.toLowerCase();
+  let q = `${utmSource ?? ""}`.trim().toLowerCase();
+  if (EIGENE_QUELLEN.test(q)) q = "";
   let host = "";
   try {
-    host = referrer ? new URL(referrer).hostname.toLowerCase() : "";
+    host = referrer ? new URL(referrer.includes("://") ? referrer : `https://${referrer}`).hostname.toLowerCase() : "";
   } catch {
     host = "";
   }
-  const passt = (muster: RegExp) => muster.test(q) || muster.test(host);
-  if (passt(/youtube|youtu\.be|^yt$/)) return "youtube";
-  if (passt(/instagram|^ig$/)) return "instagram";
-  if (passt(/tiktok|^tt$/)) return "tiktok";
-  if (passt(/podcast|spotify|podcasts\.apple|anchor\.fm|^apple$/)) return "podcast";
-  if (passt(/google/)) return "google";
+  if (q) for (const m of MUSTER) if (m.quelle.test(q)) return m.kanal;
+  if (host) for (const m of MUSTER) if (m.host.test(host)) return m.kanal;
   if (!q && !host) return "direkt";
   return "sonstige";
+}
+
+/**
+ * Kanal einer gespeicherten Herkunft — **immer neu aus den Rohwerten**, nie das
+ * gespeicherte `kanal`-Feld: Das wurde mit der alten Regel berechnet.
+ */
+export function kanalAusHerkunft(h: { utm_source?: string | null; referrer?: string | null; kanal?: string | null } | null | undefined): Kanal | null {
+  if (!h) return null;
+  if (h.utm_source || h.referrer) return ermittleKanal(h.utm_source, h.referrer);
+  return normalisiereKanal(h.kanal ?? null);
+}
+
+/**
+ * Bringt einen gespeicherten Kanal-Wert auf die Liste `KANAELE`: Im CRM stehen
+ * neben echten Kanälen rohe `utm_source`-Werte (`ig`, `call-funnel`,
+ * `termin-direkt`). Unbekanntes wird wie eine UTM-Quelle gelesen.
+ */
+export function normalisiereKanal(roh: string | null | undefined): Kanal | null {
+  const w = `${roh ?? ""}`.trim().toLowerCase();
+  if (!w) return null;
+  if ((KANAELE as readonly string[]).includes(w)) return w as Kanal;
+  return ermittleKanal(w, null);
+}
+
+/** Schlüssel eines Tracking-Links: Quelle · Medium · Kampagne · Inhalt (leer = „–“). */
+export function linkSchluessel(h: {
+  utm_source?: string | null;
+  utm_medium?: string | null;
+  utm_campaign?: string | null;
+  utm_content?: string | null;
+}): string {
+  const t = (v: string | null | undefined) => `${v ?? ""}`.trim().toLowerCase() || "–";
+  const q = `${h.utm_source ?? ""}`.trim().toLowerCase();
+  if (!q || EIGENE_QUELLEN.test(q)) return "(ohne Link)";
+  return [t(h.utm_source), t(h.utm_medium), t(h.utm_campaign), t(h.utm_content)].join(" · ");
 }
 
 /** Prüft und kürzt eine Herkunft aus dem Request-Body (Server). */

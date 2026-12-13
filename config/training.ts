@@ -90,15 +90,39 @@ export const landingVideo = {
 
 /* ─── Herkunft (Board, Spalte 1) ────────────────────────────────────────── */
 
-/** Kanäle, nach denen das Board Registrierungen und Anfragen aufschlüsselt. */
-export const KANAELE = ["youtube", "instagram", "tiktok", "podcast", "google", "direkt", "sonstige"] as const;
+/**
+ * Kanäle, nach denen Board, Tracking-Links (`/admin/tracking`) und CRM
+ * Registrierungen und Anfragen aufschlüsseln. Erkannt in
+ * `ermittleKanal` (`lib/training/herkunft.ts`): zuerst `utm_source`, dann der
+ * Referrer. Telegram, WhatsApp, Facebook, E-Mail und Empfehlung seit 13.12.2026
+ * — vorher landeten Telegram-Links unter „Sonstige“.
+ */
+export const KANAELE = [
+  "youtube",
+  "instagram",
+  "tiktok",
+  "telegram",
+  "whatsapp",
+  "facebook",
+  "podcast",
+  "google",
+  "email",
+  "empfehlung",
+  "direkt",
+  "sonstige",
+] as const;
 export type Kanal = (typeof KANAELE)[number];
 export const kanalLabel: Record<Kanal, string> = {
   youtube: "YouTube",
   instagram: "Instagram",
   tiktok: "TikTok",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  facebook: "Facebook",
   podcast: "Podcast",
   google: "Google",
+  email: "E-Mail",
+  empfehlung: "Empfehlung",
   direkt: "Direkt",
   sonstige: "Sonstige",
 };
