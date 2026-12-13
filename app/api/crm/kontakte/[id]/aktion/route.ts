@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { ANRUF_ERGEBNISSE } from "@/config/crm";
+import { ABSCHLUSS_PRODUKTE, ABSCHLUSS_ZAHLWEISEN, ANRUF_ERGEBNISSE } from "@/config/crm";
 import { CLOSER_AUSWAHL } from "@/config/mentoring";
 import { pruefeErgebnis, speichereErgebnis, type ErgebnisEingabe } from "@/lib/crm/ergebnis";
 import { requireCrm } from "@/lib/crm/zugang";
 import { kontaktPauseAufheben, kontaktPauseSetzen } from "@/lib/mailsystem/pause";
 import { setzeTerminStatus, type TerminAktion } from "@/lib/mailsystem/termine";
 import { legeKassenlinkAn } from "@/lib/mentoring/kassenlink-anlage";
+import { ordneKaufCloserZu } from "@/lib/finanzen/ledger";
 import { getAppUrl } from "@/lib/site-url";
 
 export const runtime = "nodejs";
@@ -30,6 +31,9 @@ const TERMIN_AKTION_TEXT: Partial<Record<TerminAktion, string>> = {
  *                                              („geführt" mit Ergebnis-Maske: outcome, produkt, grund, notiz, followUpAm)
  *   { art: "ergebnis", terminId, ergebnis }    Ergebnis eines geführten Calls nachtragen/ändern (neue Version)
  *   { art: "kassenlink", produkt, raten, gueltig_tage? }  Kassenlink an diesen Kontakt
+ *   { art: "abschluss", produkt, wert_cents, zahlweise, gewonnen_am?, closer_id?, notiz? }
+ *                                              Verkauf ohne Kassenlink festhalten (nur Admins)
+ *   { art: "kauf_closer", kaufId, closerId }   Kauf ohne Credit einem Closer zuordnen (nur Admins)
  *
  * Anruf/Notiz/WhatsApp heben „Neu" auf „Kontaktiert".
  */
@@ -164,6 +168,94 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         .eq("id", id)
         .not("phase", "in", "(gewonnen)");
       return NextResponse.json({ ok: true, url: r.item.url });
+    }
+    case "abschluss": {
+      /*
+        Verkauf außerhalb der Kasse (Überweisung, Sonderpreis): Phase „Gewonnen“
+        mit Produkt, Vertragswert, Datum und Closer. Nur Admins — wie „Gewonnen“
+        von Hand bisher (Entscheidung 14.11.2026); neu ist, dass Produkt und Wert
+        Pflicht sind und in die Auswertung je Closer eingehen.
+      */
+      if (!nutzer.istAdmin) return NextResponse.json({ ok: false, error: "abschluss_nur_admin" }, { status: 403 });
+      const produkt = String(body.produkt ?? "");
+      if (!ABSCHLUSS_PRODUKTE.some((p) => p.id === produkt)) return NextResponse.json({ ok: false, error: "produkt" }, { status: 400 });
+      const zahlweise = String(body.zahlweise ?? "");
+      if (!ABSCHLUSS_ZAHLWEISEN.some((z) => z.id === zahlweise)) return NextResponse.json({ ok: false, error: "zahlweise" }, { status: 400 });
+      const wert = Math.round(Number(body.wert_cents));
+      if (!Number.isFinite(wert) || wert <= 0 || wert > 10_000_000) return NextResponse.json({ ok: false, error: "wert" }, { status: 400 });
+      const am = typeof body.gewonnen_am === "string" && body.gewonnen_am ? new Date(body.gewonnen_am) : new Date();
+      if (Number.isNaN(am.getTime()) || am.getTime() > Date.now() + 86_400_000) return NextResponse.json({ ok: false, error: "datum" }, { status: 400 });
+      // Liegt ein Kauf über die Kasse vor, setzt der „Gewonnen“ samt Wert — sonst stünde der Umsatz doppelt da.
+      const ilike = kontakt.email.replace(/[\\%_]/g, (c) => `\\${c}`);
+      const { data: kaeufe } = await service.from("mentoring_kauf").select("id, produkt, status").ilike("email", ilike);
+      if (((kaeufe ?? []) as { produkt: string; status: string }[]).some((x) => x.produkt !== "live" && x.status !== "erstattet")) {
+        return NextResponse.json({ ok: false, error: "kauf_vorhanden" }, { status: 409 });
+      }
+      let closerId = kontakt.closer_id;
+      if (body.closer_id !== undefined) {
+        closerId = body.closer_id ? String(body.closer_id) : null;
+        if (closerId) {
+          const { data: c } = await service.from("crm_team").select("user_id").eq("user_id", closerId).maybeSingle();
+          if (!c) return NextResponse.json({ ok: false, error: "closer" }, { status: 400 });
+        }
+      }
+      const { error: upErr } = await service
+        .from("crm_kontakte")
+        .update({
+          phase: "gewonnen",
+          phase_gesetzt_am: jetzt,
+          produkt,
+          wert_cents: wert,
+          gewonnen_am: am.toISOString(),
+          closer_id: closerId,
+          wiedervorlage_am: null,
+          updated_at: jetzt,
+          letzte_aktivitaet_am: jetzt,
+        })
+        .eq("id", id);
+      if (upErr) return NextResponse.json({ ok: false, error: upErr.message }, { status: 500 });
+      const pLabel = ABSCHLUSS_PRODUKTE.find((p) => p.id === produkt)?.label ?? produkt;
+      const zLabel = ABSCHLUSS_ZAHLWEISEN.find((z) => z.id === zahlweise)?.label ?? zahlweise;
+      const euro = (wert / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
+      const notiz = text(body.notiz, 1000);
+      await logge("kauf", `Abschluss von Hand: ${pLabel} · ${euro} · ${zLabel}${notiz ? ` — ${notiz}` : ""}`, null, {
+        manuell: true,
+        produkt,
+        wert_cents: wert,
+        zahlweise,
+        closer_id: closerId,
+        gewonnen_am: am.toISOString(),
+      });
+      // Wie beim Kauf: offene Gesprächsanfrage schließen (stoppt Verkaufsmails).
+      await service
+        .from("training_leads")
+        .update({ status: "gewonnen", updated_at: jetzt })
+        .ilike("email", ilike)
+        .not("status", "in", "(gewonnen,verloren)");
+      return NextResponse.json({ ok: true });
+    }
+    case "kauf_closer": {
+      if (!nutzer.istAdmin) return NextResponse.json({ ok: false, error: "nur_admin" }, { status: 403 });
+      const kaufId = String(body.kaufId ?? "");
+      const closerId = String(body.closerId ?? "");
+      const [{ data: kaufZeile }, { data: c }] = await Promise.all([
+        service.from("mentoring_kauf").select("id, email, produkt").eq("id", kaufId).maybeSingle(),
+        service.from("crm_team").select("user_id, name, kuerzel").eq("user_id", closerId).maybeSingle(),
+      ]);
+      const kauf = kaufZeile as { id: string; email: string | null; produkt: string } | null;
+      if (!kauf || (kauf.email ?? "").trim().toLowerCase() !== kontakt.email) return NextResponse.json({ ok: false, error: "kauf" }, { status: 404 });
+      const closer = c as { user_id: string; name: string; kuerzel: string } | null;
+      if (!closer) return NextResponse.json({ ok: false, error: "closer" }, { status: 400 });
+      const r = await ordneKaufCloserZu(service, kaufId, closer);
+      if (!r.ok) return NextResponse.json({ ok: false, error: r.fehler }, { status: 409 });
+      if (!kontakt.closer_id) await service.from("crm_kontakte").update({ closer_id: closer.user_id, updated_at: jetzt }).eq("id", id);
+      await logge("zuweisung", `Kauf nachträglich ${closer.name} zugeordnet (Verkaufs-Credit und Provision)`, null, {
+        kauf_id: kaufId,
+        to_closer_id: closer.user_id,
+        effective_at: jetzt,
+        bearbeiter: nutzer.user.id,
+      });
+      return NextResponse.json({ ok: true, buchungen: r.buchungen });
     }
   }
   return NextResponse.json({ ok: false, error: "art" }, { status: 400 });

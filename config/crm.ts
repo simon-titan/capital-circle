@@ -64,11 +64,16 @@ export const QUELLEN = {
   bewerbung: "Free-Bewerbung (Kontaktwunsch)",
   ht_apply: "HT-Bewerbung (/apply)",
   manuell: "Manuell angelegt",
+  kauf: "Kauf ohne Lead (z. B. fester Kassenlink)",
 } as const;
 export type Quelle = keyof typeof QUELLEN;
 
-/** Quellen des neuen Funnels — der Standardfilter der Kontaktliste (Entscheidung Simon). */
-export const NEUER_FUNNEL: Quelle[] = ["call_funnel", "training", "bewerbung"];
+/**
+ * Quellen des neuen Funnels — der Standardfilter der Kontaktliste (Entscheidung Simon).
+ * `manuell` und `kauf` seit 13.12.2026: Von Hand angelegte Kontakte und Käufe ohne
+ * Lead verschwanden sonst nach dem Anlegen aus der Liste.
+ */
+export const NEUER_FUNNEL: Quelle[] = ["call_funnel", "training", "bewerbung", "manuell", "kauf"];
 
 export const ANRUF_ERGEBNISSE = [
   { id: "erreicht", label: "Erreicht" },
@@ -84,6 +89,28 @@ export const ANGEBOTE = [
   { produkt: "premium", label: "Premium Mentoring (5.000 €)" },
   { produkt: "ausbildung", label: "Ausbildung (799 €)" },
 ] as const;
+
+/**
+ * „Abschluss erfassen“ von Hand (13.12.2026): für Verkäufe, die nicht über
+ * einen Kassenlink laufen (Überweisung, Rabatt, Sonderpreis). Der Vertragswert
+ * ist vorbelegt und änderbar. Ein Kauf über die Kasse setzt „Gewonnen“ weiter
+ * selbst — dafür ist der Dialog nicht gedacht und die API lehnt ihn dann ab.
+ */
+export const ABSCHLUSS_PRODUKTE = [
+  { id: "premium", label: "Premium Mentoring", vorschlagCents: 500_000 },
+  { id: "main", label: "Main Mentoring", vorschlagCents: 300_000 },
+  { id: "ausbildung", label: "Ausbildung", vorschlagCents: 79_900 },
+  { id: "sonstiges", label: "Sonstiges", vorschlagCents: 0 },
+] as const;
+export type AbschlussProdukt = (typeof ABSCHLUSS_PRODUKTE)[number]["id"];
+
+export const ABSCHLUSS_ZAHLWEISEN = [
+  { id: "ueberweisung", label: "Überweisung" },
+  { id: "raten_extern", label: "Raten außerhalb der Kasse" },
+  { id: "stripe_extern", label: "Stripe/PayPal ohne Kassenlink" },
+  { id: "sonstiges", label: "Sonstiges" },
+] as const;
+export type AbschlussZahlweise = (typeof ABSCHLUSS_ZAHLWEISEN)[number]["id"];
 
 /** Ab wann ein No-Show-Anruf fällig ist (Playbook: +15 Minuten). */
 export const NO_SHOW_ANRUF_MINUTEN = 15;

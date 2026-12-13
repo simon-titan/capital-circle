@@ -19,6 +19,7 @@ import {
   Phone,
   ShoppingBag,
   StickyNote,
+  Trophy,
   UserCog,
   Video,
   X,
@@ -27,16 +28,19 @@ import {
 import NextLink from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StatusPill, adminInputProps, adminSwitchSx } from "@/components/admin/adminUi";
-import { ANRUF_ERGEBNISSE, CALL_GRUENDE, CALL_OUTCOMES, CALL_PRODUKTE, QUELLEN, VERLUSTGRUENDE, type Phase, type Quelle } from "@/config/crm";
+import { ABSCHLUSS_PRODUKTE, ANRUF_ERGEBNISSE, CALL_GRUENDE, CALL_OUTCOMES, CALL_PRODUKTE, QUELLEN, VERLUSTGRUENDE, type Phase, type Quelle } from "@/config/crm";
+import { kanalLabel } from "@/config/training";
+import { normalisiereKanal } from "@/lib/training/herkunft";
 import { PRODUKTE, erlaubteRaten, ratenText, type KassenProdukt } from "@/config/mentoring";
 import { AKTIVITAET_LABEL, PFAD, TERMIN_STATUS, fehlerText, naechsterSchritt, pfadStelle, relativ, wann, wiedervorlageVorschlaege, type Schritt } from "@/lib/crm/anzeige";
 import type { KontaktDetail } from "@/lib/crm/daten";
 import { GRUND_LABEL, VORLAGEN, type VorlageId } from "@/lib/mailsystem/vorlagen";
+import { AbschlussDialog, type AbschlussWerte } from "./AbschlussDialog";
 import { BestaetigenDialog, CloserDialog, TextDialog } from "./Dialoge";
 import { ErgebnisDialog, type ErgebnisWerte } from "./ErgebnisDialog";
 import { Hinweis, PhasePill, closerName, datum, euro, useJetzt, useNeuLadenBeiRueckkehr, whatsappLink } from "./gemeinsam";
 import { PhaseDialog, brauchtDialog, setzePhase, zuLokal } from "./PhaseDialog";
-import { Abschnitt, Avatar, Chip, Feldlabel, IconKnopf, Laden, dunklesFeld, menuItemProps, menuListProps, useCrm, useMeldung } from "./ui";
+import { Abschnitt, Avatar, AuswahlMenu, Chip, Feldlabel, IconKnopf, Laden, dunklesFeld, menuItemProps, menuListProps, useCrm, useMeldung } from "./ui";
 
 type Termin = KontaktDetail["termine"][number];
 type Reiter = "anruf" | "notiz" | "wiedervorlage";
@@ -59,6 +63,7 @@ export function CrmKontakt({ id }: { id: string }) {
   const [phaseDialog, setPhaseDialog] = useState<Phase | null>(null);
   const [maske, setMaske] = useState<{ terminId: string; modus: "gefuehrt" | "ergebnis" } | null>(null);
   const [closerOffen, setCloserOffen] = useState(false);
+  const [abschlussOffen, setAbschlussOffen] = useState(false);
   const [pauseOffen, setPauseOffen] = useState(false);
   const [frage, setFrage] = useState<{ titel: string; text: string; knopf: string; los: () => Promise<void> } | null>(null);
   const [kassenProdukt, setKassenProdukt] = useState<KassenProdukt | null>(null);
@@ -121,6 +126,8 @@ export function CrmKontakt({ id }: { id: string }) {
 
   const k = d.kontakt;
   const anzeigeName = k.name ?? k.email;
+  // Kauf über die Kasse: setzt „Gewonnen“ samt Wert selbst — dann kein Abschluss von Hand.
+  const kassenKauf = d.kaeufe.some((x) => x.produkt !== "live" && x.status !== "erstattet");
   const vorname = k.name?.split(/\s+/)[0] ?? "";
   const wa = whatsappLink(k.telefon, `Hi ${vorname}, hier ist das Capital-Circle-Team.`);
   const tel = k.telefon ? `tel:${k.telefon.replace(/[^\d+]/g, "")}` : null;
@@ -136,6 +143,11 @@ export function CrmKontakt({ id }: { id: string }) {
 
   const phaseWaehlen = (p: Phase) => {
     if (p === k.phase) return;
+    // „Gewonnen“ von Hand nur mit Produkt und Wert — über die Maske.
+    if (p === "gewonnen" && istAdmin && !kassenKauf) {
+      setAbschlussOffen(true);
+      return;
+    }
     if (p === "gewonnen" && !istAdmin) {
       meldung.fehler(fehlerText("gewonnen_nur_kauf"));
       return;
@@ -201,6 +213,7 @@ export function CrmKontakt({ id }: { id: string }) {
             <Aktion icon={StickyNote} label="Notiz" onClick={() => zuComposer("notiz")} />
             <Aktion icon={BellRing} label="Wiedervorlage" onClick={() => zuComposer("wiedervorlage")} />
             <Aktion icon={Link2} label="Kassenlink" onClick={zuKasse} />
+            {istAdmin && !kassenKauf ? <Aktion icon={Trophy} label="Abschluss" nurAbSm onClick={() => setAbschlussOffen(true)} /> : null}
           </HStack>
         </Flex>
         <Box mt={{ base: 4, md: 5 }} pt={{ base: 4, md: 5 }} borderTop="1px solid var(--cc-line)">
@@ -247,9 +260,7 @@ export function CrmKontakt({ id }: { id: string }) {
               </Eigenschaft>
               {k.kanal ? (
                 <Eigenschaft label="Kanal">
-                  <Text fontSize="13px" textTransform="capitalize">
-                    {k.kanal}
-                  </Text>
+                  <Text fontSize="13px">{kanalLabel[normalisiereKanal(k.kanal) ?? "sonstige"]}</Text>
                 </Eigenschaft>
               ) : null}
               <Eigenschaft label="Angelegt">
@@ -363,6 +374,40 @@ export function CrmKontakt({ id }: { id: string }) {
             />
           </div>
 
+          {k.phase === "gewonnen" && !kassenKauf ? (
+            <Abschnitt
+              titel="Abschluss"
+              rechts={
+                istAdmin ? (
+                  <Button size="xs" variant="line" onClick={() => setAbschlussOffen(true)}>
+                    {k.produkt ? "Ändern" : "Erfassen"}
+                  </Button>
+                ) : null
+              }
+            >
+              {k.produkt ? (
+                <Flex align="center" gap={3} p={3} borderRadius="10px" bg="rgba(74,222,128,0.05)" border="1px solid rgba(74,222,128,0.2)">
+                  <Trophy size={16} color="var(--cc-success)" />
+                  <Box flex="1" minW={0}>
+                    <Text fontSize="13px" fontWeight={500}>
+                      {ABSCHLUSS_PRODUKTE.find((p) => p.id === k.produkt)?.label ?? PRODUKTE[k.produkt as KassenProdukt]?.name ?? k.produkt}
+                    </Text>
+                    <Text fontSize="12px" color="var(--cc-text-3)">
+                      Von Hand erfasst · {datum(k.gewonnen_am, false)} · {closerName(d.team, k.closer_id)}
+                    </Text>
+                  </Box>
+                  <Text className="cc-num" fontSize="14px" fontWeight={600}>
+                    {euro(k.wert_cents)}
+                  </Text>
+                </Flex>
+              ) : (
+                <Text fontSize="13px" color="var(--cc-danger)">
+                  „Gewonnen“ ohne Produkt und Betrag — zählt in keiner Auswertung.{istAdmin ? " Über „Erfassen“ nachtragen." : ""}
+                </Text>
+              )}
+            </Abschnitt>
+          ) : null}
+
           {d.kaeufe.length ? (
             <Abschnitt titel="Käufe" zahl={d.kaeufe.length}>
               <Stack gap={2}>
@@ -377,9 +422,32 @@ export function CrmKontakt({ id }: { id: string }) {
                         {x.zahlweise === "raten" ? `${x.raten_gesamt ?? "?"} Raten` : "Einmalzahlung"} · {x.status} · {datum(x.gekauft_am, false)}
                       </Text>
                     </Box>
-                    <Text className="cc-num" fontSize="14px" fontWeight={600}>
-                      {euro(x.soll_cents)}
-                    </Text>
+                    <Stack gap={1} align="flex-end" flexShrink={0}>
+                      <Text className="cc-num" fontSize="14px" fontWeight={600}>
+                        {euro(x.soll_cents)}
+                      </Text>
+                      {x.produkt === "live" || x.credit_regel === undefined ? null : x.credit_closer_id ? (
+                        <Text fontSize="11px" color="var(--cc-text-3)" title="Verkaufs-Credit (Provision)">
+                          {closerName(d.team, x.credit_closer_id)}
+                        </Text>
+                      ) : istAdmin && d.team.some((t) => t.aktiv) ? (
+                        <AuswahlMenu
+                          label="Closer zuordnen"
+                          wert=""
+                          optionen={d.team.filter((t) => t.aktiv).map((t) => ({ wert: t.user_id, label: t.name }))}
+                          onWahl={(closerId) =>
+                            void aktion(
+                              { art: "kauf_closer", kaufId: x.id, closerId },
+                              `Kauf ${closerName(d.team, closerId)} zugeordnet — Provision ist angelegt.`,
+                            )
+                          }
+                        />
+                      ) : (
+                        <Text fontSize="11px" color="var(--cc-danger)" title="Verkaufs-Credit fehlt — keine Provision">
+                          Kein Closer
+                        </Text>
+                      )}
+                    </Stack>
                   </Flex>
                 ))}
               </Stack>
@@ -417,6 +485,22 @@ export function CrmKontakt({ id }: { id: string }) {
           </Abschnitt>
         </Stack>
       </Grid>
+
+      {abschlussOffen ? (
+        <AbschlussDialog
+          offen
+          name={anzeigeName}
+          team={d.team}
+          vorher={{ produkt: k.produkt, wert_cents: k.wert_cents, closer_id: k.closer_id, gewonnen_am: k.gewonnen_am }}
+          onAbbrechen={() => setAbschlussOffen(false)}
+          onSpeichern={async (w: AbschlussWerte) => {
+            const json = await aktion({ art: "abschluss", ...w }, "Abschluss gespeichert.");
+            if (!json.ok) return json.error ?? "fehler";
+            setAbschlussOffen(false);
+            return null;
+          }}
+        />
+      ) : null}
 
       {maske ? (
         <ErgebnisDialog

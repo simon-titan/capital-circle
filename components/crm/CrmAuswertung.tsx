@@ -96,7 +96,14 @@ export function CrmAuswertung() {
                   <Td isNumeric className="cc-num">{zelle("main")}</Td>
                   <Td isNumeric className="cc-num">{zelle("premium")}</Td>
                   <Td isNumeric className="cc-num">{zelle("ausbildung")}</Td>
-                  <Td isNumeric className="cc-num" fontWeight={600}>{euro(s.wertCents)}</Td>
+                  <Td isNumeric className="cc-num" fontWeight={600}>
+                    {euro(s.wertCents)}
+                    {s.manuellCents ? (
+                      <Text as="span" display="block" fontSize="11px" fontWeight={400} color="var(--cc-text-3)" title="Von Hand erfasst, ohne Kassenlink — Zahlung nicht nachgewiesen">
+                        davon {euro(s.manuellCents)} von Hand
+                      </Text>
+                    ) : null}
+                  </Td>
                   <Td isNumeric className="cc-num">{euro(s.bezahltCents)}</Td>
                   <Td isNumeric className="cc-num">{s.verloren}</Td>
                 </Tr>

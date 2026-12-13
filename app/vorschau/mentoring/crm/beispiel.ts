@@ -101,6 +101,20 @@ export function beispielHeute(jetzt: number): { termine: TerminKurz[]; ohneErgeb
   };
 }
 
+export function beispielTermine(jetzt: number): { termine: import("@/lib/crm/daten").TerminZeile[] } {
+  const { termine, ohneErgebnis } = beispielHeute(jetzt);
+  const alt = beispielHeute(jetzt - 3 * 24 * 60 * MIN).termine.map((t) => ({ ...t, id: `${t.id}-alt` }));
+  return {
+    termine: [...termine, ...ohneErgebnis, ...alt]
+      .map((t, i) => ({
+        ...t,
+        outcome: t.status === "gefuehrt" && i % 2 === 0 ? "open_decision" : null,
+        produkt: t.status === "gefuehrt" && i % 2 === 0 ? "premium" : null,
+      }))
+      .sort((a, b) => b.start_am.localeCompare(a.start_am)),
+  };
+}
+
 export function beispielDetail(id: string, jetzt: number): KontaktDetail | null {
   const zeile = beispielKontakte(jetzt).find((k) => k.id === id);
   if (!zeile) return null;
@@ -187,6 +201,7 @@ export function beispielAuswertung(): { stats: import("@/lib/crm/daten").CloserS
     },
     wertCents: main * 300_000 + premium * 500_000 + ausbildung * 79_900,
     bezahltCents: bezahlt,
+    manuellCents: 0,
   });
   return {
     stats: [

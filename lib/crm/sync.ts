@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PHASE_RANG, phaseLabel, type Phase, type Quelle } from "@/config/crm";
+import { normalisiereKanal } from "@/lib/training/herkunft";
 import { benachrichtigeCloser } from "./benachrichtigung";
 import { closerFuerTermin, type TeamMitglied } from "./zuweisung";
 import { ladeTeam } from "./zugang";
@@ -45,6 +46,20 @@ async function alle(service: SupabaseClient, tabelle: string, spalten: string): 
   return (data ?? []) as unknown as Roh[];
 }
 
+/**
+ * Kanal eines Kontakts, normalisiert auf `KANAELE` (`normalisiereKanal`): Vorher
+ * standen rohe Werte wie `ig`, `call-funnel` oder `termin-direkt` im CRM. Ein
+ * echter Kanal (nicht „direkt“) aus irgendeinem Beleg schlägt „direkt“ — wer
+ * erst ohne UTM auf `/call` und dann über Instagram auf `/training` kam, ist
+ * Instagram. Ein gesetzter echter Kanal bleibt.
+ */
+function kanalFuer(alt: string | null | undefined, bs: Beleg[]): string | null {
+  const a = normalisiereKanal(alt);
+  if (a && a !== "direkt") return a;
+  const echt = bs.map((b) => normalisiereKanal(b.kanal)).find((k) => k && k !== "direkt");
+  return echt ?? a ?? (bs.some((b) => b.kanal) ? "direkt" : null);
+}
+
 export async function synchronisiereCrm(service: SupabaseClient): Promise<SyncErgebnis> {
   const team = await ladeTeam(service);
   const [discord, training, bewerbungen, ht, termine, kassenlinks, kaeufe, bestehendRoh] = await Promise.all([
@@ -53,8 +68,8 @@ export async function synchronisiereCrm(service: SupabaseClient): Promise<SyncEr
     alle(service, "training_bewerbungen", "user_id, name, email, telefon, kanal, kontakt_gewuenscht, status, created_at"),
     alle(service, "high_ticket_applications", "email, name, whatsapp_number, created_at"),
     alle(service, "termine", "id, email, start_am, status, berater_email, berater_name, created_at, no_show_am, gefuehrt_am"),
-    alle(service, "kassenlink", "id, email, status, produkt, closer, created_at"),
-    alle(service, "mentoring_kauf", "id, email, user_id, produkt, soll_cents, status, gekauft_am, closer, created_at"),
+    alle(service, "kassenlink", "id, email, name, status, produkt, closer, created_at"),
+    alle(service, "mentoring_kauf", "id, email, user_id, produkt, soll_cents, status, gekauft_am, closer, kassenlink_id, created_at"),
     alle(service, "crm_kontakte", "*"),
   ]);
 
@@ -77,6 +92,22 @@ export async function synchronisiereCrm(service: SupabaseClient): Promise<SyncEr
     if (b.kontakt_gewuenscht === true && b.status !== "abgelehnt")
       merke(b.email, { quelle: "bewerbung", am: String(b.created_at), name: str(b.name), telefon: str(b.telefon), kanal: str(b.kanal), userId: str(b.user_id) });
   for (const h of ht) merke(h.email, { quelle: "ht_apply", am: String(h.created_at), name: str(h.name), telefon: str(h.whatsapp_number), kanal: null, userId: null });
+  /*
+    Käufe sind selbst ein Beleg: Wer über den festen Link `/kasse/main` oder einen
+    Kassenlink ohne vorherigen Lead kauft, stand bis 13.12.2026 nicht im CRM —
+    der Abschluss war niemandem zuzuordnen.
+  */
+  const linkName = new Map(kassenlinks.map((l) => [String(l.id), str(l.name)]));
+  for (const k of kaeufe)
+    if (k.produkt !== "live" && k.status !== "erstattet")
+      merke(k.email, {
+        quelle: "kauf",
+        am: String(k.gekauft_am),
+        name: k.kassenlink_id ? (linkName.get(String(k.kassenlink_id)) ?? null) : null,
+        telefon: null,
+        kanal: null,
+        userId: str(k.user_id),
+      });
 
   const nachMail = <T extends Roh>(liste: T[]) => {
     const m = new Map<string, T[]>();
@@ -159,7 +190,7 @@ export async function synchronisiereCrm(service: SupabaseClient): Promise<SyncEr
       user_id: (alt?.user_id as string | null) ?? bs.find((b) => b.userId)?.userId ?? (kauf ? str(kauf.user_id) : null),
       quelle: (alt?.quelle as string | undefined) ?? bs[0]?.quelle ?? "manuell",
       quellen,
-      kanal: (alt?.kanal as string | null) ?? bs.find((b) => b.kanal)?.kanal ?? null,
+      kanal: kanalFuer(alt?.kanal as string | null | undefined, bs),
       closer_id: closerId,
       phase,
     };

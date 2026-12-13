@@ -575,6 +575,58 @@ export async function stelleCreditSicher(db: DB, kauf: KaufKurz): Promise<Credit
   return credit;
 }
 
+/**
+ * Kauf ohne Credit (`unassigned`) nachträglich einem Closer zuordnen — aus dem
+ * CRM, nur Admins. Bis 13.12.2026 stand jeder Kauf auf `unassigned`, weil
+ * `crm_team` leer war; eingefroren hätte er dort für immer gestanden.
+ *
+ * Ein schon gesetzter echter Credit (gefuehrter_call, kassenlink,
+ * crm_zuweisung) bleibt unangetastet (Playbook 9.4). Gespeichert als
+ * `crm_zuweisung`. Danach entstehen die Provisionen für alle schon gebuchten
+ * Zahlungen (und Korrekturen), genau wie beim Kauf selbst.
+ */
+export async function ordneKaufCloserZu(
+  db: DB,
+  kaufId: string,
+  closer: { user_id: string; kuerzel: string },
+): Promise<{ ok: true; buchungen: number } | { ok: false; fehler: "kauf" | "credit_schon_gesetzt" }> {
+  const kauf = await ladeKauf(db, "id", kaufId);
+  if (!kauf) return { ok: false, fehler: "kauf" };
+  if (kauf.credit_regel && kauf.credit_regel !== "unassigned") return { ok: false, fehler: "credit_schon_gesetzt" };
+  const { data: geaendert, error } = await db
+    .from("mentoring_kauf")
+    .update({
+      credit_closer_id: closer.user_id,
+      credit_closer_kuerzel: closer.kuerzel,
+      credit_regel: "crm_zuweisung",
+      credit_gesetzt_am: new Date().toISOString(),
+    })
+    .eq("id", kaufId)
+    .or("credit_regel.is.null,credit_regel.eq.unassigned")
+    .select("id");
+  if (error) throw new Error(`Credit für ${kaufId} nicht setzbar: ${error.message}`);
+  if (!geaendert?.length) return { ok: false, fehler: "credit_schon_gesetzt" };
+
+  const { data: buchungen, error: bErr } = await db
+    .from("finanz_buchung")
+    .select("*")
+    .eq("kauf_id", kaufId)
+    .eq("status", "gebucht")
+    .order("gebucht_am");
+  if (bErr) {
+    if (tabelleFehlt(bErr.message)) return { ok: true, buchungen: 0 };
+    throw new Error(`finanz_buchung (${kaufId}): ${bErr.message}`);
+  }
+  // Erst Zahlungen, dann Korrekturen — eine Korrektur braucht die Provision ihrer Originalzahlung.
+  const liste = ((buchungen ?? []) as Buchung[]).sort((a, b) => Number(a.art !== "zahlung") - Number(b.art !== "zahlung"));
+  let n = 0;
+  for (const b of liste) {
+    await legeProvisionAn(db, b);
+    n++;
+  }
+  return { ok: true, buchungen: n };
+}
+
 /* ─── Provision ─────────────────────────────────────────────────────────── */
 
 /**

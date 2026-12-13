@@ -11,6 +11,7 @@ import type { TerminKurz } from "@/lib/crm/daten";
 import { SeitenKopf } from "./CrmRahmen";
 import { AktualisierenKnopf, Hinweis, PhasePill, closerName, useJetzt, useKontakte, useNeuLadenBeiRueckkehr, type KontaktZeile, type TeamMitglied } from "./gemeinsam";
 import { Abschnitt, Avatar, Chip, IconKnopf, Kennzahl, Laden, LeerZustand, useCrm, useMeldung } from "./ui";
+import { TerminStatusKnoepfe } from "./TerminStatusKnoepfe";
 
 const STD = 3_600_000;
 
@@ -26,7 +27,7 @@ const STD = 3_600_000;
  * Lädt beim Zurückkehren in den Tab und alle 2 Minuten neu; die Uhr tickt.
  */
 export function CrmHeute() {
-  const { ichId, name, pfad } = useCrm();
+  const { ichId, istAdmin, name, pfad } = useCrm();
   const { daten, fehler, laedt, laden, abgleichen, setDaten } = useKontakte();
   const [termine, setTermine] = useState<TerminKurz[] | null>(null);
   const [ohneErgebnis, setOhneErgebnis] = useState<TerminKurz[]>([]);
@@ -134,6 +135,21 @@ export function CrmHeute() {
       />
       {fehler ? <Hinweis meldung={{ art: "fehler", text: fehler }} /> : null}
       {daten?.migrationFehlt ? <Hinweis meldung={{ art: "fehler", text: "Migration 112 (CRM) ist in der Datenbank noch nicht eingespielt." }} /> : null}
+      {daten && !daten.migrationFehlt && !team.some((t) => t.aktiv) ? (
+        <Hinweis
+          meldung={{
+            art: "fehler",
+            text: `Im CRM-Team ist noch niemand eingetragen. Termine, Abschlüsse und Provisionen lassen sich deshalb keinem Closer zuordnen — alles steht unter „Nicht zugewiesen“.${istAdmin ? " Unter „Team“ die Closer mit Kürzel und Call-Block anlegen (dich selbst auch, wenn du Gespräche führst)." : ""}`,
+          }}
+        />
+      ) : daten && istAdmin && !ichId ? (
+        <Hinweis
+          meldung={{
+            art: "fehler",
+            text: "Du bist nicht als Closer im Team eingetragen. Gespräche, die du führst, und Abschlüsse daraus werden dir nicht zugeordnet. Unter „Team“ dich selbst eintragen.",
+          }}
+        />
+      ) : null}
 
       <Grid templateColumns={{ base: "repeat(2, minmax(0, 1fr))", xl: "repeat(4, minmax(0, 1fr))" }} gap={{ base: 3, md: 4 }}>
         <Kennzahl icon={AlertCircle} label="Jetzt handeln" wert={bereit ? dringend : "–"} ton={dringend ? "danger" : "neutral"} />
@@ -166,15 +182,21 @@ export function CrmHeute() {
                     key={`v-${t.id}`}
                     name={t.name ?? t.email}
                     href={kontaktLink(t.kontaktId)}
-                    badge={<StatusPill tone="danger">Status fehlt</StatusPill>}
-                    unter={`Termin ${wann(t.start_am, jetzt)} · nicht erschienen? Erst anrufen, dann No-Show setzen`}
+                    badge={<StatusPill tone="danger">Hat er stattgefunden?</StatusPill>}
+                    unter={`Termin ${wann(t.start_am, jetzt)} · ${closerName(team, t.closerId)} · nicht erschienen? Erst anrufen`}
                     aktionen={
                       <>
                         <AnrufKnopf telefon={t.telefon} />
-                        {kontaktLink(t.kontaktId) ? (
-                          <Button as={NextLink} href={kontaktLink(t.kontaktId)!} size="sm" variant="gold">
-                            Status setzen
-                          </Button>
+                        {t.kontaktId ? (
+                          <TerminStatusKnoepfe
+                            terminId={t.id}
+                            kontaktId={t.kontaktId}
+                            name={t.name ?? t.email}
+                            onFertig={() => {
+                              void ladeTermine();
+                              void laden();
+                            }}
+                          />
                         ) : null}
                       </>
                     }
