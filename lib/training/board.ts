@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { TRAINING_MODUL_ID } from "@/config/training";
 import { getModulePublishedPlaylist, isPlaylistVideoDone } from "@/lib/module-video";
 import { parseVideoProgressByVideo } from "@/lib/server-data";
+import { kanalAusHerkunft } from "./herkunft";
 
 /**
  * Daten für das CRM-Board `/admin/training`: Registrierungen aus dem Free
@@ -187,10 +188,13 @@ export async function ladeTrainingBoard(service: SupabaseClient): Promise<{
   return {
     registrierungen: (profile ?? []).map((p) => {
       const info = authInfos.get(p.id as string);
-      const herkunft = (p.funnel_herkunft ?? null) as { kanal?: string; utm_campaign?: string | null } | null;
+      const herkunft = (p.funnel_herkunft ?? null) as
+        | { kanal?: string; utm_source?: string | null; referrer?: string | null; utm_campaign?: string | null }
+        | null;
       return {
         id: p.id as string,
-        kanal: herkunft?.kanal ?? "direkt",
+        // Neu aus den Rohwerten (`kanalAusHerkunft`): Das gespeicherte `kanal` stammt teils aus der alten Regel.
+        kanal: kanalAusHerkunft(herkunft) ?? "direkt",
         utmCampaign: herkunft?.utm_campaign ?? null,
         name: ((p.full_name as string | null) ?? "").trim() || "—",
         email: info?.email ?? null,

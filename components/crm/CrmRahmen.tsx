@@ -16,19 +16,21 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { BarChart3, CalendarCheck, Columns3, Plus, Search, Shield, UserCog, Users, X, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarClock, Columns3, Plus, Search, Shield, UserCog, Users, X, type LucideIcon } from "lucide-react";
 import NextLink from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { adminInputProps, adminModalHeaderProps, adminModalProps, adminOverlayProps } from "@/components/admin/adminUi";
+import { KANAELE, kanalLabel } from "@/config/training";
 import { fehlerText, passtZurSuche } from "@/lib/crm/anzeige";
 import type { KontaktZeile } from "@/lib/crm/daten";
 import { PhasePill } from "./gemeinsam";
-import { Avatar, CrmProvider, Feldlabel, useCrm } from "./ui";
+import { Avatar, Chip, CrmProvider, Feldlabel, useCrm } from "./ui";
 
 type Punkt = { pfad: string; label: string; icon: LucideIcon; nurAdmin?: boolean };
 const PUNKTE: Punkt[] = [
   { pfad: "", label: "Heute", icon: CalendarCheck },
+  { pfad: "/termine", label: "Termine", icon: CalendarClock },
   { pfad: "/pipeline", label: "Pipeline", icon: Columns3 },
   { pfad: "/kontakte", label: "Kontakte", icon: Users },
   { pfad: "/auswertung", label: "Auswertung", icon: BarChart3 },
@@ -424,16 +426,29 @@ function GlobaleSuche({ autoFokus = false, onGewaehlt, offenImmer = false }: { a
 /* ─── Kontakt anlegen ──────────────────────────────────────────────────── */
 
 export function KontaktAnlegenDialog({ offen, onSchliessen }: { offen: boolean; onSchliessen: () => void }) {
-  const { pfad } = useCrm();
+  const { pfad, ichId } = useCrm();
   const router = useRouter();
-  const [w, setW] = useState({ email: "", name: "", telefon: "" });
+  const leer = { email: "", name: "", telefon: "", kanal: "" };
+  const [w, setW] = useState(leer);
+  // undefined = Standard (wer anlegt), null = Pool.
+  const [closer, setCloser] = useState<string | null | undefined>(undefined);
+  const [team, setTeam] = useState<{ user_id: string; name: string; aktiv: boolean }[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [laeuft, setLaeuft] = useState(false);
+  useEffect(() => {
+    if (!offen) return;
+    void fetch("/api/crm/team", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: { ok: boolean; team?: { user_id: string; name: string; aktiv: boolean }[] }) => setTeam((j.team ?? []).filter((t) => t.aktiv)))
+      .catch(() => undefined);
+  }, [offen]);
   const zu = () => {
-    setW({ email: "", name: "", telefon: "" });
+    setW(leer);
+    setCloser(undefined);
     setFehler(null);
     onSchliessen();
   };
+  const closerWert = closer === undefined ? ichId : closer;
   return (
     <Modal isOpen={offen} onClose={zu} isCentered>
       <ModalOverlay {...adminOverlayProps} />
@@ -446,7 +461,11 @@ export function KontaktAnlegenDialog({ offen, onSchliessen }: { offen: boolean; 
           e.preventDefault();
           setLaeuft(true);
           setFehler(null);
-          const res = await fetch("/api/crm/kontakte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(w) });
+          const res = await fetch("/api/crm/kontakte", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...w, kanal: w.kanal || null, ...(closer !== undefined ? { closer_id: closer } : {}) }),
+          });
           const j = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; id?: string; error?: string };
           setLaeuft(false);
           if (j.ok && j.id) {
@@ -473,8 +492,34 @@ export function KontaktAnlegenDialog({ offen, onSchliessen }: { offen: boolean; 
                 <Input type="tel" placeholder="+49 151 …" value={w.telefon} onChange={(e) => setW({ ...w, telefon: e.target.value })} {...adminInputProps} />
               </Box>
             </Flex>
+            <Box>
+              <Feldlabel>Woher kommt der Kontakt?</Feldlabel>
+              <Flex wrap="wrap" gap={1.5}>
+                {KANAELE.filter((k) => k !== "direkt").map((k) => (
+                  <Chip key={k} klein aktiv={w.kanal === k} onClick={() => setW({ ...w, kanal: w.kanal === k ? "" : k })}>
+                    {kanalLabel[k]}
+                  </Chip>
+                ))}
+              </Flex>
+            </Box>
+            {team.length ? (
+              <Box>
+                <Feldlabel>Closer</Feldlabel>
+                <Flex wrap="wrap" gap={1.5}>
+                  {team.map((t) => (
+                    <Chip key={t.user_id} klein aktiv={closerWert === t.user_id} onClick={() => setCloser(t.user_id)}>
+                      {t.name}
+                    </Chip>
+                  ))}
+                  <Chip klein aktiv={!closerWert} onClick={() => setCloser(null)}>
+                    Pool
+                  </Chip>
+                </Flex>
+              </Box>
+            ) : null}
             <Text fontSize="12px" color="var(--cc-text-3)">
-              Gibt es die Adresse schon, öffnet sich der bestehende Kontakt. Neu angelegte Kontakte gehören dir.
+              Gibt es die Adresse schon, öffnet sich der bestehende Kontakt. Hat die Adresse ein Konto auf der Plattform,
+              wird es verknüpft. Abschluss ohne Kassenlink danach im Kontakt unter „Abschluss“ festhalten.
             </Text>
             {fehler ? (
               <Text fontSize="13px" color="var(--cc-danger)">

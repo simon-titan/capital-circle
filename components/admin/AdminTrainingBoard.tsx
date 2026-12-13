@@ -22,6 +22,8 @@ import {
 } from "@chakra-ui/react";
 import { ChevronDown, ChevronUp, Save, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import NextLink from "next/link";
+import { normalisiereKanal } from "@/lib/training/herkunft";
 import {
   ADMIN_CARD_CLASS,
   AdminCardTitle,
@@ -113,7 +115,7 @@ export function AdminTrainingBoard({
     () =>
       KANAELE.map((k) => {
         const regs = registrierungen.filter((r) => r.kanal === k);
-        const ls = leads.filter((l) => (l.kanal ?? "direkt") === k);
+        const ls = leads.filter((l) => (normalisiereKanal(l.kanal) ?? "direkt") === k);
         return {
           kanal: k,
           registriert: regs.length,
@@ -142,7 +144,7 @@ export function AdminTrainingBoard({
     return leads.filter(
       (l) =>
         (filter === "alle" || l.status === filter) &&
-        (kanal === "alle" || (l.kanal ?? "direkt") === kanal) &&
+        (kanal === "alle" || (normalisiereKanal(l.kanal) ?? "direkt") === kanal) &&
         (!q || l.name.toLowerCase().includes(q) || l.email.toLowerCase().includes(q) || (l.phone ?? "").includes(q)),
     );
   }, [leads, filter, suche, kanal]);
@@ -235,7 +237,12 @@ export function AdminTrainingBoard({
           ) : null}
 
           <Box className={ADMIN_CARD_CLASS} p={adminCardPadding} overflowX="auto">
-            <AdminCardTitle mb={3}>Herkunft</AdminCardTitle>
+            <Flex justify="space-between" align="baseline" gap={3} wrap="wrap" mb={3}>
+              <AdminCardTitle>Herkunft</AdminCardTitle>
+              <Text as={NextLink} href="/admin/tracking" fontSize="sm" color="var(--cc-gold-light)" _hover={{ textDecoration: "underline" }}>
+                Je Tracking-Link mit Besuchen und Quote →
+              </Text>
+            </Flex>
             {proKanal.length === 0 ? (
               <Text fontSize="sm" color="var(--cc-text-2)">
                 Noch keine Registrierungen. Links in Bio und Videobeschreibung mit ?utm_source=youtube, instagram, tiktok
@@ -416,7 +423,7 @@ function LeadKarte({ lead, onGespeichert }: { lead: TrainingLeadZeile; onGespeic
             Herkunft
           </Text>
           <Text fontSize="sm" color="var(--cc-text)">
-            {kanalLabel[(lead.kanal ?? "direkt") as Kanal] ?? lead.kanal} → {stelleLabel[lead.stelle as GespraechStelle] ?? lead.stelle}
+            {kanalLabel[normalisiereKanal(lead.kanal) ?? "direkt"]} → {stelleLabel[lead.stelle as GespraechStelle] ?? lead.stelle}
             {" · "}
             {lead.videos_gesehen}/{TRAINING_VIDEO_ANZAHL} Videos
           </Text>

@@ -76,14 +76,28 @@ export async function ladeHeute(service: SupabaseClient): Promise<{ termine: Ter
   // Berliner Tag großzügig in UTC abdecken (±2 h); heute plus drei Tage, aufgeteilt wird im Client.
   const von = new Date(`${tag}T00:00:00Z`).getTime() - 2 * 3_600_000;
   const bis = von + 4 * 24 * 3_600_000 + 4 * 3_600_000;
-  const { data } = await service
-    .from("termine")
-    .select("id, email, name, start_am, status, berater_name, join_url")
-    .gte("start_am", new Date(von).toISOString())
-    .lte("start_am", new Date(bis).toISOString())
-    .in("status", ["gebucht", "no_show", "gefuehrt"])
-    .order("start_am");
-  const zeilen = (data ?? []) as Omit<TerminKurz, "kontaktId" | "closerId" | "telefon">[];
+  const [{ data }, { data: liegenGeblieben }] = await Promise.all([
+    service
+      .from("termine")
+      .select("id, email, name, start_am, status, berater_name, join_url")
+      .gte("start_am", new Date(von).toISOString())
+      .lte("start_am", new Date(bis).toISOString())
+      .in("status", ["gebucht", "no_show", "gefuehrt"])
+      .order("start_am"),
+    /*
+      Vergangene Termine ohne Status (noch „gebucht“) der letzten 60 Tage: Bis
+      13.12.2026 fielen sie am Folgetag aus „Jetzt handeln“ heraus und blieben
+      für immer offen — 18 von 24 vergangenen Terminen standen so da.
+    */
+    service
+      .from("termine")
+      .select("id, email, name, start_am, status, berater_name, join_url")
+      .eq("status", "gebucht")
+      .gte("start_am", new Date(jetzt.getTime() - 60 * 86_400_000).toISOString())
+      .lt("start_am", new Date(von).toISOString())
+      .order("start_am"),
+  ]);
+  const zeilen = [...((liegenGeblieben ?? []) as Omit<TerminKurz, "kontaktId" | "closerId" | "telefon">[]), ...((data ?? []) as Omit<TerminKurz, "kontaktId" | "closerId" | "telefon">[])];
   const emails = [...new Set(zeilen.map((z) => z.email))];
   const { data: k } = emails.length
     ? await service.from("crm_kontakte").select("id, email, closer_id, telefon").in("email", emails)
@@ -144,7 +158,18 @@ export type KontaktDetail = {
     ergebnis: ErgebnisZeile | null;
   }[];
   mails: { vorlage: string; status: string; grund: string | null; gesendet_am: string | null; created_at: string }[];
-  kaeufe: { id: string; produkt: string; soll_cents: number | null; status: string; gekauft_am: string; zahlweise: string; raten_gesamt: number | null }[];
+  kaeufe: {
+    id: string;
+    produkt: string;
+    soll_cents: number | null;
+    status: string;
+    gekauft_am: string;
+    zahlweise: string;
+    raten_gesamt: number | null;
+    /** Verkaufs-Credit (Migration 114); ohne 114 undefined. */
+    credit_regel?: string | null;
+    credit_closer_id?: string | null;
+  }[];
   kassenlinks: { id: string; token: string; produkt: string; raten: number; status: string; created_at: string; closer: string | null }[];
   training: { gestartetAm: string | null; endeAm: string | null; bewerbungStatus: string | null } | null;
   pause: boolean;
@@ -167,7 +192,8 @@ export async function ladeKontaktDetail(service: SupabaseClient, id: string): Pr
       : Promise.resolve({ data: null }),
     service.from("termine").select("id, start_am, status, berater_name, join_url, umbuchen_url, no_show_am, vorgaenger_id").eq("email", email).order("start_am", { ascending: false }),
     service.from("mail_versand").select("vorlage, status, grund, gesendet_am, created_at").eq("email", email).order("created_at", { ascending: false }).limit(100),
-    service.from("mentoring_kauf").select("id, produkt, soll_cents, status, gekauft_am, zahlweise, raten_gesamt").ilike("email", ilike).order("gekauft_am", { ascending: false }),
+    // `*`: liest den Verkaufs-Credit (Migration 114) mit, falls vorhanden.
+    service.from("mentoring_kauf").select("*").ilike("email", ilike).order("gekauft_am", { ascending: false }),
     service.from("kassenlink").select("id, token, produkt, raten, status, created_at, closer").ilike("email", ilike).order("created_at", { ascending: false }),
     service.from("kontakt_pause").select("id").eq("email", email).is("aufgehoben_am", null).maybeSingle(),
     ladeTeam(service, true),
@@ -263,16 +289,19 @@ export type CloserStat = {
   wertJeProdukt: Record<string, { anzahl: number; cents: number }>;
   wertCents: number;
   bezahltCents: number;
+  /** Davon von Hand erfasst („Abschluss erfassen“, ohne Kassenlink) — Zahlung nicht nachgewiesen. */
+  manuellCents: number;
 };
 
 export async function ladeAuswertung(service: SupabaseClient, von: Date, bis: Date): Promise<{ stats: CloserStat[] }> {
   const vonIso = von.toISOString();
   const bisIso = bis.toISOString();
-  const [team, { data: kontakte }, { data: termine }, { data: kaeufe }] = await Promise.all([
+  const [team, { data: kontakte }, { data: termine }, { data: kaeufe }, { data: alleKaeufe }] = await Promise.all([
     ladeTeam(service, true),
-    service.from("crm_kontakte").select("email, closer_id, phase, created_at, verloren_am").limit(10000),
+    service.from("crm_kontakte").select("email, closer_id, phase, created_at, verloren_am, produkt, wert_cents, gewonnen_am").limit(10000),
     service.from("termine").select("email, start_am, status").gte("start_am", vonIso).lt("start_am", bisIso),
     service.from("mentoring_kauf").select("*").gte("gekauft_am", vonIso).lt("gekauft_am", bisIso).neq("produkt", "live"),
+    service.from("mentoring_kauf").select("email, produkt, status").neq("produkt", "live").limit(10000),
   ]);
   const kontaktJe = new Map(((kontakte ?? []) as { email: string; closer_id: string | null }[]).map((k) => [k.email, k]));
   const stats = new Map<string, CloserStat>();
@@ -291,6 +320,7 @@ export async function ladeAuswertung(service: SupabaseClient, von: Date, bis: Da
         wertJeProdukt: {},
         wertCents: 0,
         bezahltCents: 0,
+        manuellCents: 0,
       });
     return stats.get(key)!;
   };
@@ -344,5 +374,73 @@ export async function ladeAuswertung(service: SupabaseClient, von: Date, bis: Da
     p.cents += wert;
     s.bezahltCents += k.zahlweise === "raten" ? (bezahltJe.get(k.id) ?? 0) : wert;
   }
+  /*
+    Von Hand erfasste Abschlüsse (Überweisung, Sonderpreis): Kontakt „Gewonnen“
+    mit Produkt und Wert, ohne Kauf über die Kasse. Zählen für den Closer des
+    Kontakts; „bezahlt“ bleibt unberührt — die Zahlung sehen wir nicht.
+  */
+  const mitKassenKauf = new Set(
+    ((alleKaeufe ?? []) as { email: string | null; status: string }[])
+      .filter((x) => x.status !== "erstattet" && x.email)
+      .map((x) => x.email!.trim().toLowerCase()),
+  );
+  for (const k of (kontakte ?? []) as { email: string; closer_id: string | null; phase: string; produkt: string | null; wert_cents: number | null; gewonnen_am: string | null }[]) {
+    if (k.phase !== "gewonnen" || !k.produkt || !k.wert_cents || !k.gewonnen_am) continue;
+    if (k.gewonnen_am < vonIso || k.gewonnen_am >= bisIso || mitKassenKauf.has(k.email)) continue;
+    const s = stat(k.closer_id);
+    s.gewonnen++;
+    s.wertCents += k.wert_cents;
+    s.manuellCents += k.wert_cents;
+    const p = (s.wertJeProdukt[k.produkt] ??= { anzahl: 0, cents: 0 });
+    p.anzahl++;
+    p.cents += k.wert_cents;
+  }
   return { stats: [...stats.values()] };
+}
+
+/* ─── Termine (`/crm/termine`) ──────────────────────────────────────────── */
+
+export type TerminZeile = TerminKurz & {
+  /** Ergebnis-Maske des geführten Calls (letzte Version), sonst null. */
+  outcome: string | null;
+  produkt: string | null;
+};
+
+/**
+ * Alle Analysegespräche der letzten 90 Tage und alle künftigen — die eine
+ * Stelle, an der man sieht und einträgt, ob ein Termin stattgefunden hat.
+ * Umgebuchte Vorgänger fehlen (die neue Version steht als eigene Zeile da).
+ */
+export async function ladeTermine(service: SupabaseClient): Promise<{ termine: TerminZeile[] }> {
+  const { data, error } = await service
+    .from("termine")
+    .select("id, email, name, start_am, status, berater_name, join_url")
+    .gte("start_am", new Date(Date.now() - 90 * 86_400_000).toISOString())
+    .neq("status", "umgebucht")
+    .order("start_am", { ascending: false })
+    .limit(1000);
+  if (error) {
+    if (tabelleFehlt(error.message)) return { termine: [] };
+    throw new Error(error.message);
+  }
+  const zeilen = (data ?? []) as Omit<TerminKurz, "kontaktId" | "closerId" | "telefon">[];
+  const emails = [...new Set(zeilen.map((z) => z.email))];
+  const [{ data: k }, ergebnisse] = await Promise.all([
+    emails.length ? service.from("crm_kontakte").select("id, email, closer_id, telefon").in("email", emails) : Promise.resolve({ data: [] }),
+    ladeErgebnisse(
+      service,
+      zeilen.filter((z) => z.status === "gefuehrt").map((z) => z.id),
+    ),
+  ]);
+  const je = new Map(((k ?? []) as { id: string; email: string; closer_id: string | null; telefon: string | null }[]).map((x) => [x.email, x]));
+  return {
+    termine: zeilen.map((z) => ({
+      ...z,
+      kontaktId: je.get(z.email)?.id ?? null,
+      closerId: je.get(z.email)?.closer_id ?? null,
+      telefon: je.get(z.email)?.telefon ?? null,
+      outcome: ergebnisse.get(z.id)?.outcome ?? null,
+      produkt: ergebnisse.get(z.id)?.produkt ?? null,
+    })),
+  };
 }

@@ -8,7 +8,7 @@ import { Sektion, SektionsKopf } from "@/components/landing/membership/membershi
 import { GlassVideoPlayer } from "@/components/ui/GlassVideoPlayer";
 import { fusszeile } from "@/config/call-funnel";
 import { landing, landingVideo, registrierung } from "@/config/training";
-import { merkeHerkunft } from "@/lib/training/herkunft";
+import { zaehleBesuch } from "@/lib/tracking/besuch-client";
 import { FunnelFooter } from "../DiscordFunnelChrome";
 import { FunnelKopfleiste, MobilAktionsleiste, SchrittMarke, VideoSchein } from "../funnel-rahmen";
 import { GoldGlowDivider } from "../GoldGlowDivider";
@@ -46,8 +46,8 @@ import { TrainingRegistrierungProvider, TrainingStartKnopf } from "./TrainingReg
  */
 export function TrainingLanding({ video = landingVideo }: { video?: { uid: string; posterSekunde: number } }) {
   useEffect(() => {
-    // Herkunft (YouTube, Instagram, …) für die Registrierung merken.
-    merkeHerkunft();
+    // Herkunft (YouTube, Instagram, …) für die Registrierung merken und den Besuch je Tracking-Link zählen.
+    zaehleBesuch("training");
   }, []);
 
   return (

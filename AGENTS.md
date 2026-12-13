@@ -732,3 +732,37 @@ bleiben. Der Text geht zur Prüfung; wird er danach geändert, `GEHEIMHALTUNG_FA
 bestätigte E-Mail-Adresse mehr. Ist sie unbestätigt, bestätigt das Annehmen das Konto mit (`auth.admin.updateUserById`,
 `email_confirm: true`) und setzt `adresse_bestaetigt_am`, sonst könnte sich das Konto nicht anmelden. Ablehnen schickt A03 immer.
 Im Admin fällt der Reiter „Adresse unbestätigt" weg, alle offenen Bewerbungen stehen unter „Zu prüfen".
+
+2026-12-13 (**Tracking-Links und CRM-Abschlüsse**, Emre-Feedback, Migration **117**):
+- **UTM-Erkennung** (`ermittleKanal` in `lib/training/herkunft.ts`, Tests `herkunft.test.ts` in `test:mails`): **`utm_source` vor
+  Referrer** — vorher zählte ein TikTok-Link aus dem Instagram-Browser als Instagram. Neue Kanäle Telegram, WhatsApp, Facebook,
+  E-Mail, Empfehlung (`KANAELE` in `config/training.ts`); Telegram stand bis dahin unter „Sonstige“. Anzeigen rechnen den Kanal
+  **aus den Rohwerten neu** (`kanalAusHerkunft`, `normalisiereKanal` für Altwerte wie `ig`, `call-funnel`, `termin-direkt`), nie
+  aus dem gespeicherten `kanal`. Altdaten korrigiert `scripts/herkunft-neu-berechnen.mts` (Trockenlauf, `--schreiben`).
+- **`/call` merkt sich die Herkunft** wie `/training` (`readCallTracking` fällt auf `leseHerkunft()` zurück): Wer über einen Link auf
+  `/training` kam und später `/call` bucht, bleibt diesem Link zugeordnet. `call-funnel` steht nur noch ohne jede Herkunft.
+- **Besuche je Link** auf `/training` und `/call`: `funnel_besuche` (Migration 117, eine Zeile je Sitzung und Seite, Host statt
+  Referrer-URL, keine IP), geschrieben über `/api/tracking/besuch` aus `zaehleBesuch` (`lib/tracking/besuch-client.ts`).
+  Datenschutz Abschnitt 13 ergänzt. Ohne 117 läuft alles, nur die Besuchsspalten bleiben leer.
+- **`/admin/tracking`** (Sidebar „Tracking Links“) zeigt oben **Tracking-Link erstellen** (Ziel, Quelle, Medium, Kampagne, Inhalt →
+  kopieren, nichts zu speichern) und die **Auswertung je Kanal und je Link** (`lib/tracking/funnel-links.ts`): Besuche, Bewerbungen,
+  Quote, Angenommen, Anfragen, Termine, Geführt, Käufe, Umsatz. Person → Link über `profiles.funnel_herkunft`, sonst den ersten
+  `discord_leads`-Eintrag; jedes Ereignis zählt in seinem Zeitraum (keine Kohorte). Die alten `/insight`-Links stehen darunter.
+- **CRM `/crm/termine`** (neu, Nav „Termine“): alle Analysegespräche der letzten 90 Tage, Standard „Status offen“ = vergangen und
+  noch „gebucht“. **„Stattgefunden“** (mit Ergebnis-Maske) und **„Nicht erschienen“** direkt in der Zeile
+  (`TerminStatusKnoepfe.tsx`), ebenso in „Heute → Jetzt handeln“. `ladeHeute` holt dafür liegengebliebene Termine der letzten 60
+  Tage mit — vorher fielen sie am Folgetag heraus (18 von 24 vergangenen Terminen standen am 13.12. noch auf „gebucht“).
+- **Abschluss erfassen** (nur Admins, `AbschlussDialog.tsx`, Aktion `abschluss`): Verkauf ohne Kassenlink mit Produkt, **tatsächlichem
+  Betrag**, Zahlweise, Datum, Closer. Setzt „Gewonnen“ samt `produkt`/`wert_cents`/`gewonnen_am`; „Gewonnen“ im Phasen-Pfad öffnet
+  für Admins diese Maske. Abgelehnt, wenn es einen Kassenkauf zur Adresse gibt (`kauf_vorhanden`). Zählt in `/crm/auswertung` als
+  „davon … von Hand“, **nicht** im Finanz-Dashboard (`/admin/auswertung` rechnet nur mit echten Zahlungen). Aus „Gewonnen“ heraus
+  verliert ein Abschluss von Hand Produkt und Wert; ein Kassenkauf lässt sich so nicht zurücknehmen (`gewonnen_durch_kauf`).
+- **Käufe ohne Lead** (z. B. fester Link `/kasse/main`) legt der Abgleich jetzt als Kontakt an (Quelle `kauf`); vorher stand der
+  Main-Kauf vom 23.11. in keinem Kontakt. `manuell` und `kauf` gehören zum Standardfilter „Neuer Funnel“ — von Hand angelegte
+  Kontakte verschwanden sonst aus der Liste.
+- **Kauf nachträglich einem Closer zuordnen** (Admin, Käufe-Karte im Kontakt, `ordneKaufCloserZu` in `lib/finanzen/ledger.ts`): nur
+  bei Credit `unassigned`, gespeichert als `crm_zuweisung`, legt danach die Provisionen der schon gebuchten Zahlungen an.
+- **Ursache der fehlenden Zuordnung am 13.12.: `crm_team` war leer** und Calendly trägt bei jedem Termin
+  `contact@capitalcircletrading.com` als Gastgeber — Zuweisung, Credit und Auswertung je Closer liefen ins Leere. „Heute“ zeigt das
+  jetzt als Hinweis (auch, wenn ein Admin selbst nicht im Team steht).
+- **Kontakt anlegen** fragt Kanal und Closer (Standard: wer anlegt, oder Pool) und verknüpft ein bestehendes Plattformkonto.

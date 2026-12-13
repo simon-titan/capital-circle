@@ -52,6 +52,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (phase === "spaeter" && typeof body.wiedervorlage_am !== "string") {
       return NextResponse.json({ ok: false, error: "wiedervorlage" }, { status: 400 });
     }
+    if (phase !== a.phase && a.phase === "gewonnen") {
+      /*
+        Aus „Gewonnen“ heraus: Ein Kauf über die Kasse lässt sich so nicht
+        zurücknehmen (der Abgleich setzte ihn sofort wieder) — dafür Erstattung
+        in Stripe. Ein von Hand erfasster Abschluss verliert Produkt und Wert,
+        sonst zählte er weiter in der Auswertung.
+      */
+      const ilike = String(a.email).replace(/[\\%_]/g, (c) => `\\${c}`);
+      const { data: kaeufe } = await service.from("mentoring_kauf").select("produkt, status").ilike("email", ilike);
+      if (((kaeufe ?? []) as { produkt: string; status: string }[]).some((x) => x.produkt !== "live" && x.status !== "erstattet")) {
+        return NextResponse.json({ ok: false, error: "gewonnen_durch_kauf" }, { status: 409 });
+      }
+      update.produkt = null;
+      update.wert_cents = null;
+      update.gewonnen_am = null;
+    }
     if (phase !== a.phase) {
       update.phase = phase;
       update.phase_gesetzt_am = jetzt;

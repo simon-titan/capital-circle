@@ -7,7 +7,8 @@ import { CrmKontakt } from "@/components/crm/CrmKontakt";
 import { CrmListe } from "@/components/crm/CrmListe";
 import { CrmPipeline } from "@/components/crm/CrmPipeline";
 import { CrmRahmen } from "@/components/crm/CrmRahmen";
-import { TEAM, beispielAuswertung, beispielDetail, beispielHeute, beispielKontakte } from "./beispiel";
+import { CrmTermine } from "@/components/crm/CrmTermine";
+import { TEAM, beispielAuswertung, beispielDetail, beispielHeute, beispielKontakte, beispielTermine } from "./beispiel";
 
 const BASIS = "/vorschau/mentoring/crm";
 
@@ -29,6 +30,7 @@ function installiereAttrappe() {
     if (pfad === "/api/crm/kontakte") return antwort({ ok: true, kontakte: beispielKontakte(jetzt), team: TEAM, migrationFehlt: false });
     if (pfad === "/api/crm/heute") return antwort({ ok: true, ...beispielHeute(jetzt) });
     if (pfad === "/api/crm/auswertung") return antwort({ ok: true, ...beispielAuswertung() });
+    if (pfad === "/api/crm/termine") return antwort({ ok: true, ...beispielTermine(jetzt) });
     const m = pfad.match(/^\/api\/crm\/kontakte\/([^/]+)$/);
     if (m) {
       const d = beispielDetail(m[1]!, jetzt);
@@ -47,7 +49,7 @@ export function CrmVorschau({ pfad }: { pfad: string[] }) {
   const [a, b] = pfad;
   return (
     <CrmRahmen basis={BASIS} ichId="u-simon" istAdmin name="Simon">
-      {a === "pipeline" ? <CrmPipeline /> : a === "auswertung" ? <CrmAuswertung /> : a === "kontakte" && b ? <CrmKontakt id={b} /> : a === "kontakte" ? <CrmListe /> : <CrmHeute />}
+      {a === "pipeline" ? <CrmPipeline /> : a === "termine" ? <CrmTermine /> : a === "auswertung" ? <CrmAuswertung /> : a === "kontakte" && b ? <CrmKontakt id={b} /> : a === "kontakte" ? <CrmListe /> : <CrmHeute />}
     </CrmRahmen>
   );
 }

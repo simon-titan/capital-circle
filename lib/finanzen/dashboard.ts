@@ -3,6 +3,7 @@ import { ALLE_FRAGEN } from "@/config/discord-funnel-questions";
 import { CALL_GRUENDE, OFFENE_PHASEN, PIPELINE_STATUS_LABEL, VERLUSTGRUENDE, pipelineStatus, type CallOutcome, type Phase, type PipelineStatus } from "@/config/crm";
 import { closerFuerTermin, type TeamMitglied } from "@/lib/crm/zuweisung";
 import { plusMonate } from "@/lib/mentoring/zugang";
+import { normalisiereKanal } from "@/lib/training/herkunft";
 import { quote } from "./geld";
 import {
   closeRate,
@@ -126,7 +127,8 @@ export function berechneDashboard(roh: Rohdaten, f: DashboardFilter, jetzt = new
       email: e,
       name: (k.name as string | null) ?? null,
       quelle: String(k.quelle ?? ""),
-      kanal: norm(k.kanal) || "unknown",
+      // Im CRM stehen teils rohe utm_source-Werte (`ig`, `call-funnel`) — auf die Kanalliste bringen.
+      kanal: normalisiereKanal(typeof k.kanal === "string" ? k.kanal : null) ?? "unknown",
       closerId: (k.closer_id as string | null) ?? null,
       phase: String(k.phase ?? "neu"),
       verlustGrund: (k.verlust_grund as string | null) ?? null,
