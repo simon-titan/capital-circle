@@ -7,9 +7,12 @@ import { createClient } from "@/lib/supabase/client";
 import type { JournalAccountRow, JournalTradeRow } from "./types";
 
 /**
- * Lädt Konten und Trades einmalig im Journal-Layout. Weil der Provider im
- * Layout hängt, überlebt der State den Wechsel zwischen Home, Dashboard,
+ * Lädt Konten und Trades einmalig im Layout des Archivs. Weil der Provider im
+ * Layout hängt, überlebt der State den Wechsel zwischen Übersicht, Dashboard,
  * Trades und Tages-Ansicht — kein Nachladen bei jedem Tab-Klick.
+ *
+ * Seit 16.12.2026 nur lesend: kein Standardkonto mehr anlegen, keine
+ * Schreibwege. Das neue Journal ist DAD Journal (`/trading-journal`).
  */
 
 interface JournalContextValue {
@@ -21,16 +24,6 @@ interface JournalContextValue {
   metricTrades: MetricTrade[];
   summary: Summary;
   loading: boolean;
-  reload: () => Promise<void>;
-  reloadAccounts: () => Promise<void>;
-  /** Nach dem Löschen: Trade sofort aus dem State nehmen — Kennzahlen rechnen ohne Neuladen neu. */
-  removeTrade: (id: string) => void;
-  /** Nach einer Änderung (Notiz, Gebühren): die Zeile durch die Antwort des Servers ersetzen. */
-  replaceTrade: (row: JournalTradeRow) => void;
-  /** Öffnet den "Trade hinzufügen"-Dialog — Sidebar, Home und Empty-State teilen ihn. */
-  addTradeOpen: boolean;
-  openAddTrade: () => void;
-  closeAddTrade: () => void;
 }
 
 const JournalContext = createContext<JournalContextValue | null>(null);
@@ -53,21 +46,6 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   const [activeAccountId, setActiveAccountIdState] = useState("");
   const [trades, setTrades] = useState<JournalTradeRow[]>([]);
   const [loading, setLoading] = useState(true);
-  // „Trade erfassen“ im Dashboard verlinkt /trading-journal?neu=1 — dann startet der Dialog offen.
-  const [addTradeOpen, setAddTradeOpen] = useState(
-    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("neu") === "1",
-  );
-
-  const openAddTrade = useCallback(() => setAddTradeOpen(true), []);
-  const closeAddTrade = useCallback(() => setAddTradeOpen(false), []);
-
-  // `?neu=1` nach dem Öffnen aus der URL nehmen, damit ein Reload den Dialog nicht erneut öffnet.
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("neu")) return;
-    url.searchParams.delete("neu");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  }, []);
 
   const setActiveAccountId = useCallback((id: string) => {
     setActiveAccountIdState(id);
@@ -88,18 +66,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       .eq("user_id", auth.user.id)
       .order("created_at", { ascending: true });
 
-    let list = (data ?? []) as JournalAccountRow[];
-
-    // Erstes Betreten: ein Standardkonto anlegen, damit der Import sofort
-    // ein Ziel hat und der Nutzer nichts konfigurieren muss.
-    if (list.length === 0) {
-      const { data: created } = await supabase
-        .from("journal_accounts")
-        .insert({ user_id: auth.user.id, name: "Eigenkapital" })
-        .select("id,name,broker,currency,created_at")
-        .single();
-      if (created) list = [created as JournalAccountRow];
-    }
+    const list = (data ?? []) as JournalAccountRow[];
 
     setAccounts(list);
     if (list.length === 0) return;
@@ -131,19 +98,6 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     },
     [supabase],
   );
-
-  const reload = useCallback(async () => {
-    await reloadAccounts();
-    setTrades(await fetchTrades(activeAccountId));
-  }, [reloadAccounts, fetchTrades, activeAccountId]);
-
-  const removeTrade = useCallback((id: string) => {
-    setTrades((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
-  const replaceTrade = useCallback((row: JournalTradeRow) => {
-    setTrades((prev) => prev.map((t) => (t.id === row.id ? row : t)));
-  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -183,13 +137,6 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       metricTrades,
       summary,
       loading,
-      reload,
-      reloadAccounts,
-      removeTrade,
-      replaceTrade,
-      addTradeOpen,
-      openAddTrade,
-      closeAddTrade,
     }),
     [
       accounts,
@@ -200,13 +147,6 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       metricTrades,
       summary,
       loading,
-      reload,
-      reloadAccounts,
-      removeTrade,
-      replaceTrade,
-      addTradeOpen,
-      openAddTrade,
-      closeAddTrade,
     ],
   );
 

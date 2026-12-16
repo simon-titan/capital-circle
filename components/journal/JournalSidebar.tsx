@@ -1,22 +1,26 @@
 "use client";
 
 import { Box, Button, Divider, HStack, Icon, Menu, MenuButton, MenuItem, MenuList, Stack, Text } from "@chakra-ui/react";
-import { BarChart3, Calculator, CalendarDays, ChevronDown, Home, ListOrdered, Plus, Wallet } from "lucide-react";
+import { ArrowLeft, BarChart3, Calculator, CalendarDays, ChevronDown, Home, ListOrdered, NotebookText, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useJournal } from "./JournalProvider";
+import { ARCHIV } from "./pfade";
 
 const NAV_ITEMS = [
-  { href: "/trading-journal", label: "Home", short: "Home", icon: Home },
-  { href: "/trading-journal/dashboard", label: "Dashboard", short: "Dashboard", icon: BarChart3 },
-  { href: "/trading-journal/trades", label: "Trades", short: "Trades", icon: ListOrdered },
-  { href: "/trading-journal/tage", label: "Tages Ansicht", short: "Tage", icon: CalendarDays },
+  { href: ARCHIV, label: "Übersicht", short: "Übersicht", icon: Home },
+  { href: `${ARCHIV}/dashboard`, label: "Dashboard", short: "Dashboard", icon: BarChart3 },
+  { href: `${ARCHIV}/trades`, label: "Trades", short: "Trades", icon: ListOrdered },
+  { href: `${ARCHIV}/tage`, label: "Tages Ansicht", short: "Tage", icon: CalendarDays },
 ] as const;
+
+/** Nur wer Einträge im klassischen Journal (vor 09/2026) hat, sieht den Punkt. */
+const KLASSISCH = { href: `${ARCHIV}/klassisch`, label: "Klassisches Journal", short: "Klassisch", icon: NotebookText } as const;
 
 /** Die Detailansicht eines Trades gehört zu „Trades“ — sonst wäre dort kein Eintrag aktiv. */
 function istAktiv(pathname: string, href: string): boolean {
   if (pathname === href) return true;
-  return href === "/trading-journal/trades" && pathname.startsWith("/trading-journal/trades/");
+  return href === `${ARCHIV}/trades` && pathname.startsWith(`${ARCHIV}/trades/`);
 }
 
 /** Aktiver Eintrag wie in der Plattform-Sidebar: Gold-Wash, Gold-Kante, leichter Glow. */
@@ -33,9 +37,12 @@ function navItemProps(active: boolean) {
   };
 }
 
-export function JournalSidebar() {
+export function JournalSidebar({ hatKlassisch }: { hatKlassisch: boolean }) {
   const pathname = usePathname();
-  const { accounts, activeAccount, setActiveAccountId, openAddTrade } = useJournal();
+  const { accounts, activeAccount, setActiveAccountId } = useJournal();
+  const navItems: ReadonlyArray<{ href: string; label: string; short: string; icon: typeof Home }> = hatKlassisch
+    ? [...NAV_ITEMS, KLASSISCH]
+    : NAV_ITEMS;
 
   /*
    * Der Umschalter erscheint erst ab dem zweiten Konto. Beim ersten Betreten legt
@@ -78,17 +85,19 @@ export function JournalSidebar() {
     </Menu>
   );
 
-  const addTradeButton = (
+  /* Zurück zum neuen Journal (DAD) — ersetzt seit 16.12.2026 „Trade hinzufügen“. */
+  const zurueckButton = (
     <Button
-      onClick={openAddTrade}
+      as={Link}
+      href="/trading-journal"
       size="sm"
-      variant="gold"
+      variant="line"
       // Ohne Umschalter steht der Button auf Mobil allein in der Zeile.
       w={{ base: accountSwitcher ? "auto" : "100%", lg: "100%" }}
-      leftIcon={<Plus size={15} />}
+      leftIcon={<ArrowLeft size={15} />}
       flexShrink={0}
     >
-      Trade hinzufügen
+      Trading Journal
     </Button>
   );
 
@@ -98,7 +107,7 @@ export function JournalSidebar() {
       <Stack display={{ base: "flex", lg: "none" }} gap={3} w="100%">
         <HStack gap={2} justify="space-between">
           {accountSwitcher}
-          {addTradeButton}
+          {zurueckButton}
         </HStack>
 
         <HStack
@@ -114,7 +123,7 @@ export function JournalSidebar() {
             "&::-webkit-scrollbar": { display: "none" },
           }}
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = istAktiv(pathname, item.href);
             return (
               <Button
@@ -165,7 +174,7 @@ export function JournalSidebar() {
         alignSelf="flex-start"
       >
         {accountSwitcher}
-        {addTradeButton}
+        {zurueckButton}
 
         <Text
           fontSize="11px"
@@ -177,10 +186,10 @@ export function JournalSidebar() {
           pb={1}
           px={2}
         >
-          Dein Trading Journal
+          Altes Journal · nur lesen
         </Text>
 
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const active = istAktiv(pathname, item.href);
           return (
             <Button

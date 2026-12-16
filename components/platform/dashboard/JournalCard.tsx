@@ -22,7 +22,7 @@ export function JournalCard() {
       <Box mt="auto" pt={5}>
         <Button
           as={NextLink}
-          href="/trading-journal?neu=1"
+          href="/trading-journal"
           variant="line"
           w="100%"
           leftIcon={<Plus size={16} strokeWidth={2} />}
