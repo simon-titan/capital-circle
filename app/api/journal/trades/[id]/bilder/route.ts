@@ -1,16 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  TRADE_BILD_MAX_ANZAHL,
-  TRADE_BILD_MAX_BYTES,
-  TRADE_BILD_TYPEN,
-  tradeBildPraefix,
-  type TradeBild,
-} from "@/lib/journal/bilder";
+import type { TradeBild } from "@/lib/journal/bilder";
 import { ladeEigenenTrade, tabelleFehlt } from "@/lib/journal/trade-zugriff";
-import { deleteObject, getObjectSize, getPresignedGetUrl, getStorageMisconfiguration } from "@/lib/storage";
-import { createServiceClient } from "@/lib/supabase/service";
+import { getPresignedGetUrl } from "@/lib/storage";
 
 export const runtime = "nodejs";
+
+/*
+ * Das alte Journal ist seit 16.12.2026 ein Archiv (nur lesen, siehe
+ * `/trading-journal/archiv`). Hochladen und Löschen von Bildern sind deshalb
+ * entfernt — die Bilder bleiben in R2 und hier lesbar.
+ */
 
 type BildZeile = {
   id: string;
@@ -56,78 +55,4 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
   const bilder = await Promise.all(((data ?? []) as BildZeile[]).map(alsTradeBild));
   return NextResponse.json({ ok: true, bilder });
-}
-
-/**
- * POST /api/journal/trades/[id]/bilder — ein hochgeladenes Bild anmelden.
- *
- * Body: `{ storageKey, contentType }`. Der Schlüssel muss unter dem Präfix
- * dieses Trades liegen, und das Objekt muss in R2 existieren. Die Größe prüft
- * erst diese Route: Ein Presigned PUT kann sie nicht begrenzen, also wird ein
- * zu großes Objekt hier wieder entfernt statt angehängt.
- */
-export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const cfgErr = getStorageMisconfiguration();
-  if (cfgErr) return NextResponse.json({ ok: false, error: cfgErr }, { status: 503 });
-
-  const { id } = await params;
-  const zugriff = await ladeEigenenTrade(id);
-  if (!zugriff.ok) return zugriff.antwort;
-  const { user } = zugriff;
-
-  const body = (await request.json().catch(() => null)) as { storageKey?: unknown; contentType?: unknown } | null;
-  const storageKey = typeof body?.storageKey === "string" ? body.storageKey : "";
-  const contentType = typeof body?.contentType === "string" ? body.contentType : "";
-
-  if (!storageKey.startsWith(tradeBildPraefix(user.id, id)) || storageKey.includes("..")) {
-    return NextResponse.json({ ok: false, error: "invalid_storage_key" }, { status: 400 });
-  }
-  if (!TRADE_BILD_TYPEN[contentType]) {
-    return NextResponse.json({ ok: false, error: "only_png_jpeg_webp" }, { status: 400 });
-  }
-
-  const service = createServiceClient();
-  const { data: vorhanden, error: zaehlFehler } = await service
-    .from("journal_trade_bilder")
-    .select("position")
-    .eq("trade_id", id);
-  if (zaehlFehler) {
-    if (tabelleFehlt(zaehlFehler)) return nichtEingerichtet();
-    return NextResponse.json({ ok: false, error: "load_failed" }, { status: 500 });
-  }
-  if ((vorhanden ?? []).length >= TRADE_BILD_MAX_ANZAHL) {
-    await deleteObject(storageKey).catch(() => undefined);
-    return NextResponse.json({ ok: false, error: "too_many_images" }, { status: 409 });
-  }
-
-  const bytes = await getObjectSize(storageKey);
-  if (bytes === null) {
-    return NextResponse.json({ ok: false, error: "upload_missing" }, { status: 400 });
-  }
-  if (bytes > TRADE_BILD_MAX_BYTES) {
-    await deleteObject(storageKey).catch(() => undefined);
-    return NextResponse.json({ ok: false, error: "file_too_large" }, { status: 413 });
-  }
-
-  const naechstePosition = Math.max(-1, ...(vorhanden ?? []).map((b) => Number(b.position) || 0)) + 1;
-
-  const { data, error } = await service
-    .from("journal_trade_bilder")
-    .insert({
-      trade_id: id,
-      user_id: user.id,
-      storage_key: storageKey,
-      content_type: contentType,
-      bytes,
-      position: naechstePosition,
-    })
-    .select("id,storage_key,content_type,bytes,created_at")
-    .single();
-
-  if (error || !data) {
-    console.error("[journal/bilder POST]", error?.message);
-    return NextResponse.json({ ok: false, error: "insert_failed" }, { status: 500 });
-  }
-
-  return NextResponse.json({ ok: true, bild: await alsTradeBild(data as BildZeile) });
 }

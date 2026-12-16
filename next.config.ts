@@ -49,6 +49,14 @@ const nextConfig: NextConfig = {
         destination: "/position-rechner",
         permanent: true,
       },
+      /**
+       * DAD Journal (16.12.2026): `/trading-journal` bettet DAD ein, das alte
+       * Journal liegt nur lesend unter `/trading-journal/archiv`. Alte Links
+       * (Lesezeichen, Mails) auf seine Unterseiten landen dort.
+       */
+      { source: "/trading-journal/dashboard", destination: "/trading-journal/archiv/dashboard", permanent: false },
+      { source: "/trading-journal/tage", destination: "/trading-journal/archiv/tage", permanent: false },
+      { source: "/trading-journal/trades/:pfad*", destination: "/trading-journal/archiv/trades/:pfad*", permanent: false },
     ];
   },
 };

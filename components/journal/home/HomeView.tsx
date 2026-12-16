@@ -1,21 +1,20 @@
 "use client";
 
-import { Box, Button, Stack, Text } from "@chakra-ui/react";
-import { ArrowRight } from "lucide-react";
+import { Box, Button, HStack, Stack, Text } from "@chakra-ui/react";
+import { ArrowRight, Download } from "lucide-react";
 import NextLink from "next/link";
 import { useJournal } from "../JournalProvider";
+import { ARCHIV } from "../pfade";
 import { SectionCard } from "../SectionCard";
 import { TradesTable } from "../TradesTable";
-import { StarterChecklist } from "./StarterChecklist";
 
 /**
- * Journal-Home. Bewusst schlank: Das Journal dreht sich nur um Trades,
- * Auswertung und Verbesserung. Die Apex-Werbung wohnt seit 25.09.2026 unter
- * Tools → Propfirms, die YouTube-Leiste ist ersatzlos entfallen. An ihrer
- * Stelle stehen die letzten Trades — ein Klick führt direkt in den Eintrag.
+ * Übersicht des alten Journals (Archiv, nur lesen, seit 16.12.2026): Anzahl,
+ * letzte Trades und der CSV-Download, mit dem sich die Historie nach DAD
+ * Journal übernehmen lässt.
  */
 export function HomeView({ firstName }: { firstName: string }) {
-  const { trades, loading, openAddTrade } = useJournal();
+  const { trades, loading } = useJournal();
 
   return (
     <Stack gap={{ base: 4, md: 5 }}>
@@ -28,17 +27,35 @@ export function HomeView({ firstName }: { firstName: string }) {
           lineHeight={1.15}
           color="var(--cc-text)"
         >
-          Willkommen zurück,{" "}
+          Dein altes Journal,{" "}
           <Box as="span" color="var(--cc-gold-light)">
             {firstName}
           </Box>
         </Box>
         <Text fontSize={{ base: "15px", md: "16px" }} color="var(--cc-text-2)" maxW="44rem" lineHeight={1.6}>
-          Importiere deine Orders und sieh, was deine Zahlen dir sagen.
+          Alle Trades, Notizen und Bilder aus der Zeit vor dem Umzug, unverändert und nur zum Lesen.
         </Text>
       </Stack>
 
-      {!loading && <StarterChecklist done={trades.length > 0} onAddTrade={openAddTrade} />}
+      {!loading && trades.length > 0 ? (
+        <HStack className="cc-card cc-card--still" px={{ base: 4, md: 5 }} py={4} gap={4} justify="space-between" flexWrap="wrap">
+          <Text fontSize="sm" color="var(--cc-text-2)" lineHeight={1.55} maxW="36rem">
+            Alle Trades deines alten Journals als CSV: Datum, Symbol, Richtung, Ein- und Ausstieg, Ergebnis und
+            Notizen, etwa zum Übernehmen ins neue Journal.
+          </Text>
+          <Button
+            as="a"
+            href="/api/journal/export?art=journal"
+            download
+            size="sm"
+            variant="line"
+            leftIcon={<Download size={15} />}
+            flexShrink={0}
+          >
+            Als CSV herunterladen
+          </Button>
+        </HStack>
+      ) : null}
 
       {trades.length > 0 ? (
         <SectionCard
@@ -46,7 +63,7 @@ export function HomeView({ firstName }: { firstName: string }) {
           action={
             <Button
               as={NextLink}
-              href="/trading-journal/trades"
+              href={`${ARCHIV}/trades`}
               size="xs"
               variant="ghost"
               color="var(--cc-text-2)"
@@ -59,6 +76,10 @@ export function HomeView({ firstName }: { firstName: string }) {
         >
           <TradesTable trades={trades} limit={5} />
         </SectionCard>
+      ) : !loading ? (
+        <Text fontSize="sm" color="var(--cc-text-3)">
+          Im alten Journal liegen keine Trades.
+        </Text>
       ) : null}
     </Stack>
   );

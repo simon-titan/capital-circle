@@ -766,3 +766,20 @@ Im Admin fällt der Reiter „Adresse unbestätigt" weg, alle offenen Bewerbunge
   `contact@capitalcircletrading.com` als Gastgeber — Zuweisung, Credit und Auswertung je Closer liefen ins Leere. „Heute“ zeigt das
   jetzt als Hinweis (auch, wenn ein Admin selbst nicht im Team steht).
 - **Kontakt anlegen** fragt Kanal und Closer (Standard: wer anlegt, oder Pool) und verknüpft ein bestehendes Plattformkonto.
+
+2026-12-16 (**DAD Journal statt eigenem Journal**, Emre): `/trading-journal` bettet **DAD Journal** per iframe ein
+(`app/(platform)/trading-journal/page.tsx`, Logik `lib/dad-journal.ts`), gestaltet bei DAD in unseren Farben. Zugang wie
+bisher (`hatJournalZugang` im Layout). **SSO:** je Aufruf ein JWT (HS256, 5 Min., `sub` = Supabase-User-ID, nie die E-Mail,
+dazu E-Mail und Name) als `?sso=`; Schlüssel **`DAD_SSO_SECRET`** (nur Server). Ohne bestätigte E-Mail oder ohne Schlüssel
+lädt das iframe ohne Token und der Schüler meldet sich bei DAD selbst an. **Referrer ist Pflicht:** DAD prüft, dass der Aufruf
+von capitalcircletrading.com kommt (sonst 403 und Hinweisseite, Code EMRE greift nicht) — am iframe nie `referrerpolicy` oder
+`sandbox`, für die Seite nie `Referrer-Policy: no-referrer`. Folge: Von `localhost` und Vercel-Previews zeigt das iframe nur
+die Hinweisseite; das Journal selbst lässt sich nur live testen.
+**Altes Journal = Archiv, nur lesen** unter **`/trading-journal/archiv`** (Übersicht, Dashboard, Trades, Tage, Detail mit
+Notizen und Bildern), dazu **`/archiv/klassisch`** für das klassische Journal v1 (`trading_journal_trades`, 60 Trades, seit
+17.09. unsichtbar gewesen). Eintragen, Import, Löschen, Notiz/Gebühren ändern und Bild-Upload/-Löschen sind entfernt (UI und
+Routen; `GET …/bilder` bleibt). **Keine Daten gelöscht, keine Migration** — Tabellen, Zeilen und R2-Dateien bleiben. Alte
+Links `/trading-journal/{dashboard,tage,trades/…}` leiten ins Archiv (`next.config.ts`). Der Provider legt kein
+Standardkonto mehr an. **CSV-Export** (`lib/journal/export.ts`, Tests in `test:mails`): Schüler laden ihre eigene CSV im
+Archiv (`/api/journal/export?art=journal|klassisch`), Admins alles als ZIP mit einem Ordner je Schüler unter
+**`/admin/journal-export`** (Community → Journal-Export). Bilder stehen nur als Anzahl in der CSV.

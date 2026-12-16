@@ -1,12 +1,11 @@
 import { redirect } from "next/navigation";
-import { JournalChrome } from "@/components/journal/JournalChrome";
 import { hatJournalZugang } from "@/lib/mentoring/zugang";
 import { getCurrentUserAndProfile } from "@/lib/server-data";
 
 /**
- * Einziger Zugangspunkt des neuen Journals — deckt Home, Dashboard, Trades und
- * Tages-Ansicht ab. Der Import-Endpunkt prüft zusätzlich selbst (RLS kennt nur
- * Eigentum, nicht den Bezahlstatus).
+ * Einziger Zugangspunkt des Journals — deckt das eingebettete DAD Journal
+ * (`/trading-journal`, seit 16.12.2026) und das alte Journal als Archiv
+ * (`/trading-journal/archiv`, nur lesen) ab.
  *
  * Zugang heißt `is_paid` oder Admin (`hatInhaltsZugang`) — dieselbe Regel wie
  * Institut, Discord und `public.hat_zugang()`. Nicht `evaluateAccess()`: Die
@@ -20,5 +19,5 @@ export default async function TradingJournalLayout({ children }: { children: Rea
   if (!user || !profile) redirect("/einsteig");
   if (!hatJournalZugang(profile)) redirect(profile.membership_tier === "mentoring" && profile.is_paid ? "/programme?journal=abgelaufen" : "/dashboard");
 
-  return <JournalChrome>{children}</JournalChrome>;
+  return children;
 }

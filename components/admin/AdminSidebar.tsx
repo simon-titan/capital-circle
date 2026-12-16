@@ -39,6 +39,7 @@ import {
   Wrench,
   Inbox,
   type LucideIcon,
+  FileDown,
   FileLock,
   MailPlus,
   Menu,
@@ -104,6 +105,8 @@ const groups: AdminGroup[] = [
       { href: "/admin/zertifikate", label: "Zertifikate", icon: Award },
       // Zustimmungen zur Geheimhaltungsvereinbarung (Migration 116, 15.11.2026).
       { href: "/admin/geheimhaltung", label: "Geheimhaltung", icon: FileLock },
+      // Altes Journal (Archiv seit 16.12.2026) je Schüler als CSV, für die Übernahme nach DAD Journal.
+      { href: "/admin/journal-export", label: "Journal-Export", icon: FileDown },
     ],
   },
   {
