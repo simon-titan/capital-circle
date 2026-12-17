@@ -5,7 +5,7 @@ import { getCurrentUserAndProfile } from "@/lib/server-data";
 /**
  * Einziger Zugangspunkt des Journals — deckt das eingebettete DAD Journal
  * (`/trading-journal`, seit 16.12.2026) und das alte Journal als Archiv
- * (`/trading-journal/archiv`, nur lesen) ab.
+ * (`/trading-journal/archiv`, weiter voll nutzbar) ab.
  *
  * Zugang heißt `is_paid` oder Admin (`hatInhaltsZugang`) — dieselbe Regel wie
  * Institut, Discord und `public.hat_zugang()`. Nicht `evaluateAccess()`: Die

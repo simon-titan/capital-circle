@@ -13,7 +13,9 @@
  *
  * Format wie die übrigen Exporte (`lib/finanzen/csv.ts`): UTF-8, Komma, CRLF,
  * Zeitpunkte ISO-8601 in UTC, Zahlen mit Dezimalpunkt, Formel-Escaping.
- * Bilder stehen nicht in der CSV (nur ihre Anzahl).
+ * Bilder: Standard ist ihre Anzahl. Mit Bilddateien (Export für die Übernahme
+ * nach DAD) steht dort der Pfad je Bild im Ordner `bilder/` des Schülers,
+ * mehrere mit `|` getrennt (`bildDateiName`).
  */
 import { csv, isoUtc, type Zelle } from "@/lib/finanzen/csv";
 
@@ -114,6 +116,32 @@ function tagsText(tags: unknown): string {
   return Array.isArray(tags) ? tags.map(String).filter(Boolean).join("; ") : "";
 }
 
+function bilderZelle(v: number | readonly string[] | undefined): Zelle {
+  if (v === undefined) return 0;
+  return typeof v === "number" ? v : v.join("|");
+}
+
+const ENDUNG: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/heic": "heic",
+  "image/avif": "avif",
+};
+
+/**
+ * Pfad eines Bildes im Ordner des Schülers: `bilder/<trade_id>_<nr>.<endung>`,
+ * `nr` ab 1 in der Reihenfolge des Journals. Die Endung folgt dem echten Format
+ * (Content-Type, sonst Endung des Schlüssels), umgewandelt wird nichts.
+ */
+export function bildDateiName(tradeId: string, nr: number, contentType: string | null, storageKey: string): string {
+  const ausKey = /\.([a-z0-9]{2,5})$/i.exec(storageKey)?.[1]?.toLowerCase();
+  const endung = ENDUNG[(contentType ?? "").toLowerCase()] ?? (ausKey === "jpeg" ? "jpg" : ausKey) ?? "jpg";
+  return `bilder/${tradeId}_${nr}.${endung}`;
+}
+
 /** Neueste zuerst wäre fürs Lesen schöner, für einen Import ist chronologisch üblich. */
 function chronologisch<T>(rows: readonly T[], schluessel: (r: T) => string): T[] {
   return [...rows].sort((a, b) => schluessel(a).localeCompare(schluessel(b)));
@@ -122,7 +150,7 @@ function chronologisch<T>(rows: readonly T[], schluessel: (r: T) => string): T[]
 export function journalCsv(
   trades: readonly JournalExportTrade[],
   kontoName: ReadonlyMap<string, string>,
-  bilderJeTrade: ReadonlyMap<string, number> = new Map(),
+  bilderJeTrade: ReadonlyMap<string, number | readonly string[]> = new Map(),
 ): string {
   const zeilen: Zelle[][] = chronologisch(trades, (t) => t.exit_time || t.trade_date).map((t) => {
     const brutto = zahl(t.gross_pnl);
@@ -143,7 +171,7 @@ export function journalCsv(
       netto,
       t.notes,
       tagsText(t.tags),
-      bilderJeTrade.get(t.id) ?? 0,
+      bilderZelle(bilderJeTrade.get(t.id)),
       kontoName.get(t.account_id) ?? "",
       t.source === "tradovate_csv" ? "tradovate_import" : "manuell",
       t.id,
@@ -152,7 +180,11 @@ export function journalCsv(
   return csv(JOURNAL_KOPF, zeilen);
 }
 
-export function klassischCsv(trades: readonly KlassischExportTrade[], journalName: ReadonlyMap<string, string>): string {
+export function klassischCsv(
+  trades: readonly KlassischExportTrade[],
+  journalName: ReadonlyMap<string, string>,
+  screenshotDatei: ReadonlyMap<string, string> = new Map(),
+): string {
   const zeilen: Zelle[][] = chronologisch(trades, (t) => `${t.trade_date} ${t.trade_time ?? ""}`).map((t) => [
     t.trade_date,
     t.trade_time ? t.trade_time.slice(0, 5) : "",
@@ -171,7 +203,7 @@ export function klassischCsv(trades: readonly KlassischExportTrade[], journalNam
     t.emotion_before,
     t.emotion_after,
     t.notes,
-    t.screenshot_storage_key ? "ja" : "nein",
+    screenshotDatei.get(t.id) ?? (t.screenshot_storage_key ? "ja" : "nein"),
     journalName.get(t.journal_id) ?? "",
     t.id,
   ]);

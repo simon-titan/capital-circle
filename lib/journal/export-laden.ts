@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  bildDateiName,
   journalCsv,
   klassischCsv,
   type JournalExportTrade,
@@ -21,6 +22,17 @@ export type JournalExportJeSchueler = {
   bilderAnzahl: number;
   journalCsv: string | null;
   klassischCsv: string | null;
+  /** Nur mit `mitBildDateien`: jedes Bild mit Pfad im Ordner des Schülers und R2-Schlüssel. */
+  bildDateien: { pfad: string; storageKey: string }[];
+};
+
+type BildZeile = {
+  trade_id: string;
+  user_id: string;
+  storage_key: string;
+  content_type: string | null;
+  position: number | null;
+  created_at: string | null;
 };
 
 const SEITE = 1000;
@@ -41,6 +53,14 @@ async function alle<T>(
 export async function ladeJournalExport(
   supabase: SupabaseClient,
   userId?: string,
+  {
+    mitBildDateien = false,
+    fehlend = new Set<string>(),
+  }: {
+    mitBildDateien?: boolean;
+    /** R2-Schlüssel, die es nicht (mehr) gibt: kein Dateipfad in der CSV, klassisch „fehlt“. */
+    fehlend?: ReadonlySet<string>;
+  } = {},
 ): Promise<JournalExportJeSchueler[]> {
   /** Eine Tabelle, wahlweise auf einen Schüler eingegrenzt, seitenweise nach `id`. */
   const lies = <T,>(tabelle: string, spalten: string) =>
@@ -59,8 +79,8 @@ export async function ladeJournalExport(
       "id,user_id,account_id,source,symbol,contract,direction,qty,entry_price,exit_price,entry_time,exit_time,trade_date,gross_pnl,fees,net_pnl,notes,tags",
     ),
     // Migration 106 fehlt → keine Bilder statt Abbruch.
-    lies<{ trade_id: string; user_id: string }>("journal_trade_bilder", "trade_id,user_id").catch(
-      () => [] as { trade_id: string; user_id: string }[],
+    lies<BildZeile>("journal_trade_bilder", "trade_id,user_id,storage_key,content_type,position,created_at").catch(
+      () => [] as BildZeile[],
     ),
     lies<{ id: string; name: string }>("trading_journals", "id,name"),
     lies<KlassischExportTrade & { user_id: string }>(
@@ -71,18 +91,55 @@ export async function ladeJournalExport(
 
   const kontoName = new Map(konten.map((k) => [k.id, k.name]));
   const journalName = new Map(journale.map((j) => [j.id, j.name]));
-  const bilderJeTrade = new Map<string, number>();
-  for (const b of bilder) bilderJeTrade.set(b.trade_id, (bilderJeTrade.get(b.trade_id) ?? 0) + 1);
 
-  const jeNutzer = new Map<string, { journal: JournalExportTrade[]; klassisch: KlassischExportTrade[]; bilder: number }>();
+  // Bilder je Trade in der Reihenfolge der Galerie (Position, dann Upload-Zeit).
+  const bilderSortiert = [...bilder].sort(
+    (a, b) =>
+      a.trade_id.localeCompare(b.trade_id) ||
+      (a.position ?? 0) - (b.position ?? 0) ||
+      (a.created_at ?? "").localeCompare(b.created_at ?? ""),
+  );
+  const bilderJeTrade = new Map<string, number | string[]>();
+  const jeNutzer = new Map<
+    string,
+    { journal: JournalExportTrade[]; klassisch: KlassischExportTrade[]; bilder: number; dateien: { pfad: string; storageKey: string }[] }
+  >();
   const eintrag = (id: string) => {
     let e = jeNutzer.get(id);
-    if (!e) jeNutzer.set(id, (e = { journal: [], klassisch: [], bilder: 0 }));
+    if (!e) jeNutzer.set(id, (e = { journal: [], klassisch: [], bilder: 0, dateien: [] }));
     return e;
   };
   for (const t of trades) eintrag(t.user_id).journal.push(t);
   for (const t of klassisch) eintrag(t.user_id).klassisch.push(t);
-  for (const b of bilder) eintrag(b.user_id).bilder += 1;
+  for (const b of bilderSortiert) {
+    const e = eintrag(b.user_id);
+    e.bilder += 1;
+    if (!mitBildDateien) {
+      bilderJeTrade.set(b.trade_id, ((bilderJeTrade.get(b.trade_id) as number | undefined) ?? 0) + 1);
+      continue;
+    }
+    if (fehlend.has(b.storage_key)) continue;
+    const liste = (bilderJeTrade.get(b.trade_id) as string[] | undefined) ?? [];
+    const pfad = bildDateiName(b.trade_id, liste.length + 1, b.content_type, b.storage_key);
+    liste.push(pfad);
+    bilderJeTrade.set(b.trade_id, liste);
+    e.dateien.push({ pfad, storageKey: b.storage_key });
+  }
+
+  // Klassisch: höchstens ein Screenshot je Trade.
+  const screenshotDatei = new Map<string, string>();
+  if (mitBildDateien) {
+    for (const t of klassisch) {
+      if (!t.screenshot_storage_key) continue;
+      if (fehlend.has(t.screenshot_storage_key)) {
+        screenshotDatei.set(t.id, "fehlt");
+        continue;
+      }
+      const pfad = bildDateiName(t.id, 1, null, t.screenshot_storage_key);
+      screenshotDatei.set(t.id, pfad);
+      eintrag(t.user_id).dateien.push({ pfad, storageKey: t.screenshot_storage_key });
+    }
+  }
 
   return [...jeNutzer.entries()].map(([id, e]) => ({
     userId: id,
@@ -90,6 +147,7 @@ export async function ladeJournalExport(
     klassischAnzahl: e.klassisch.length,
     bilderAnzahl: e.bilder,
     journalCsv: e.journal.length ? journalCsv(e.journal, kontoName, bilderJeTrade) : null,
-    klassischCsv: e.klassisch.length ? klassischCsv(e.klassisch, journalName) : null,
+    klassischCsv: e.klassisch.length ? klassischCsv(e.klassisch, journalName, screenshotDatei) : null,
+    bildDateien: e.dateien,
   }));
 }

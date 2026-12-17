@@ -1,7 +1,7 @@
 "use client";
 
 import { Box, Button, Divider, HStack, Icon, Menu, MenuButton, MenuItem, MenuList, Stack, Text } from "@chakra-ui/react";
-import { ArrowLeft, BarChart3, Calculator, CalendarDays, ChevronDown, Home, ListOrdered, NotebookText, Wallet } from "lucide-react";
+import { BarChart3, Calculator, CalendarDays, ChevronDown, Home, ListOrdered, NotebookText, Plus, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useJournal } from "./JournalProvider";
@@ -39,7 +39,7 @@ function navItemProps(active: boolean) {
 
 export function JournalSidebar({ hatKlassisch }: { hatKlassisch: boolean }) {
   const pathname = usePathname();
-  const { accounts, activeAccount, setActiveAccountId } = useJournal();
+  const { accounts, activeAccount, setActiveAccountId, openAddTrade } = useJournal();
   const navItems: ReadonlyArray<{ href: string; label: string; short: string; icon: typeof Home }> = hatKlassisch
     ? [...NAV_ITEMS, KLASSISCH]
     : NAV_ITEMS;
@@ -85,19 +85,17 @@ export function JournalSidebar({ hatKlassisch }: { hatKlassisch: boolean }) {
     </Menu>
   );
 
-  /* Zurück zum neuen Journal (DAD) — ersetzt seit 16.12.2026 „Trade hinzufügen“. */
-  const zurueckButton = (
+  const addTradeButton = (
     <Button
-      as={Link}
-      href="/trading-journal"
+      onClick={openAddTrade}
       size="sm"
-      variant="line"
+      variant="gold"
       // Ohne Umschalter steht der Button auf Mobil allein in der Zeile.
       w={{ base: accountSwitcher ? "auto" : "100%", lg: "100%" }}
-      leftIcon={<ArrowLeft size={15} />}
+      leftIcon={<Plus size={15} />}
       flexShrink={0}
     >
-      Trading Journal
+      Trade hinzufügen
     </Button>
   );
 
@@ -107,7 +105,7 @@ export function JournalSidebar({ hatKlassisch }: { hatKlassisch: boolean }) {
       <Stack display={{ base: "flex", lg: "none" }} gap={3} w="100%">
         <HStack gap={2} justify="space-between">
           {accountSwitcher}
-          {zurueckButton}
+          {addTradeButton}
         </HStack>
 
         <HStack
@@ -174,7 +172,7 @@ export function JournalSidebar({ hatKlassisch }: { hatKlassisch: boolean }) {
         alignSelf="flex-start"
       >
         {accountSwitcher}
-        {zurueckButton}
+        {addTradeButton}
 
         <Text
           fontSize="11px"
@@ -186,7 +184,7 @@ export function JournalSidebar({ hatKlassisch }: { hatKlassisch: boolean }) {
           pb={1}
           px={2}
         >
-          Altes Journal · nur lesen
+          Altes Journal
         </Text>
 
         {navItems.map((item) => {

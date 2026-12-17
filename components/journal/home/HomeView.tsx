@@ -7,14 +7,15 @@ import { useJournal } from "../JournalProvider";
 import { ARCHIV } from "../pfade";
 import { SectionCard } from "../SectionCard";
 import { TradesTable } from "../TradesTable";
+import { StarterChecklist } from "./StarterChecklist";
 
 /**
- * Übersicht des alten Journals (Archiv, nur lesen, seit 16.12.2026): Anzahl,
- * letzte Trades und der CSV-Download, mit dem sich die Historie nach DAD
- * Journal übernehmen lässt.
+ * Übersicht des alten Journals (`/trading-journal/archiv`, seit 16.12.2026 hinter
+ * DAD Journal, weiter voll nutzbar): Start-Checkliste, CSV-Download für die
+ * Übernahme nach DAD Journal und die letzten Trades.
  */
 export function HomeView({ firstName }: { firstName: string }) {
-  const { trades, loading } = useJournal();
+  const { trades, loading, openAddTrade } = useJournal();
 
   return (
     <Stack gap={{ base: 4, md: 5 }}>
@@ -33,9 +34,11 @@ export function HomeView({ firstName }: { firstName: string }) {
           </Box>
         </Box>
         <Text fontSize={{ base: "15px", md: "16px" }} color="var(--cc-text-2)" maxW="44rem" lineHeight={1.6}>
-          Alle Trades, Notizen und Bilder aus der Zeit vor dem Umzug, unverändert und nur zum Lesen.
+          Deine bisherigen Trades, Notizen und Bilder. Du kannst hier weiter importieren und eintragen.
         </Text>
       </Stack>
+
+      {!loading && <StarterChecklist done={trades.length > 0} onAddTrade={openAddTrade} />}
 
       {!loading && trades.length > 0 ? (
         <HStack className="cc-card cc-card--still" px={{ base: 4, md: 5 }} py={4} gap={4} justify="space-between" flexWrap="wrap">
@@ -76,10 +79,6 @@ export function HomeView({ firstName }: { firstName: string }) {
         >
           <TradesTable trades={trades} limit={5} />
         </SectionCard>
-      ) : !loading ? (
-        <Text fontSize="sm" color="var(--cc-text-3)">
-          Im alten Journal liegen keine Trades.
-        </Text>
       ) : null}
     </Stack>
   );
