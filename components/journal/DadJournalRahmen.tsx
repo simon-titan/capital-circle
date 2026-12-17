@@ -3,16 +3,18 @@
 import { Box, Button, HStack } from "@chakra-ui/react";
 import { History } from "lucide-react";
 import NextLink from "next/link";
+import type { ReactNode } from "react";
 import { ARCHIV } from "./pfade";
 
+const RAHMEN_HOEHE = 900;
+const rahmenStil = { width: "100%", height: RAHMEN_HOEHE, border: 0, borderRadius: 8, background: "#0f1317", display: "block" } as const;
+
 /**
- * DAD Journal im Rahmen (`/trading-journal`, seit 16.12.2026). Die Adresse samt
- * SSO-Token baut der Server (`lib/dad-journal.ts`).
- *
- * Am iframe bewusst **kein** `referrerPolicy` und **kein** `sandbox` — sonst
- * greifen Emres Konditionen bei DAD nicht.
+ * DAD Journal im Rahmen (`/trading-journal`, seit 16.12.2026). Der Kopf steht sofort,
+ * das iframe kommt per Suspense nach: Die Adresse — in der Regel die volle DAD-App mit
+ * Übergabe-Code — baut der Server (`lib/dad-journal.ts`) und fragt dafür DAD an.
  */
-export function DadJournalRahmen({ src }: { src: string }) {
+export function DadJournalRahmen({ children }: { children: ReactNode }) {
   return (
     <Box data-journal-wide w="100%">
       <HStack justify="space-between" align="center" gap={3} mb={4} flexWrap="wrap">
@@ -23,12 +25,24 @@ export function DadJournalRahmen({ src }: { src: string }) {
           Altes Journal
         </Button>
       </HStack>
-      <iframe
-        src={src}
-        title="Trading-Journal"
-        style={{ width: "100%", height: 900, border: 0, borderRadius: 8, background: "#0f1317", display: "block" }}
-        allow="clipboard-write"
-      />
+      {children}
+    </Box>
+  );
+}
+
+/**
+ * Das iframe selbst. Bewusst **kein** `referrerPolicy` und **kein** `sandbox` — sonst
+ * greifen Emres Konditionen bei DAD nicht.
+ */
+export function DadJournalFrame({ src }: { src: string }) {
+  return <iframe src={src} title="Trading-Journal" style={rahmenStil} allow="clipboard-write" />;
+}
+
+/** Platzhalter, solange der Server die Anmeldung bei DAD vorbereitet. */
+export function DadJournalLaedt() {
+  return (
+    <Box w="100%" h={`${RAHMEN_HOEHE}px`} borderRadius="8px" bg="#0f1317" display="flex" alignItems="center" justifyContent="center" color="var(--cc-text-soft)" fontSize="14px">
+      Dein Journal wird geladen …
     </Box>
   );
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import jwt from "jsonwebtoken";
-import { dadJournalAdresse, dadSsoToken, DAD_JOURNAL_URL } from "../dad-journal";
+import { dadAppAdresse, dadJournalAdresse, dadSsoToken, DAD_JOURNAL_URL } from "../dad-journal";
 import { bildDateiName, journalCsv, klassischCsv, ordnerName, type JournalExportTrade, type KlassischExportTrade } from "./export";
 
 const v2 = (over: Partial<JournalExportTrade> = {}): JournalExportTrade => ({
@@ -92,14 +92,67 @@ test("DAD-SSO: HS256, sub = User-ID, 5 Minuten, nur mit bestätigter E-Mail", ()
   assert.equal(dadSsoToken({ ...nutzer, name: " " }, secret) !== null, true);
 });
 
-test("DAD-Adresse ohne Secret: normale Anmeldung", () => {
+test("DAD-Adresse ohne Secret: normale Anmeldung", async () => {
   const vorher = process.env.DAD_SSO_SECRET;
   delete process.env.DAD_SSO_SECRET;
-  assert.deepEqual(dadJournalAdresse({ id: "u", email: "a@b.de", name: null, emailBestaetigt: true }), {
+  const nieAufrufen = (() => {
+    throw new Error("ohne Token kein Netz");
+  }) as unknown as typeof fetch;
+  assert.deepEqual(await dadJournalAdresse({ id: "u", email: "a@b.de", name: null, emailBestaetigt: true }, nieAufrufen), {
     src: DAD_JOURNAL_URL,
     sso: false,
+    direkt: false,
   });
   if (vorher !== undefined) process.env.DAD_SSO_SECRET = vorher;
+});
+
+/** Nachgebautes DAD: antwortet je Funktion mit dem gegebenen JSON. */
+function dadAttrappe(antworten: { sso?: unknown; uebergabe?: unknown; schein?: string | null }): typeof fetch {
+  return (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    if (u.endsWith("/capital-circle/journal")) {
+      return new Response(null, { status: 302, headers: antworten.schein ? { location: `/plattform?p=EMRE&z=${antworten.schein}` } : {} });
+    }
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    if (u.endsWith("/partner-sso")) {
+      assert.equal(body.code, "EMRE");
+      assert.ok(body.sso);
+      return Response.json(antworten.sso ?? {});
+    }
+    if (u.endsWith("/auth")) {
+      assert.equal(body.action, "uebergabe");
+      return Response.json(antworten.uebergabe ?? {});
+    }
+    throw new Error("unerwartet: " + u);
+  }) as typeof fetch;
+}
+
+test("DAD-Adresse: immer das komplette Journal, angemeldet über Übergabe-Code", async () => {
+  const vorher = process.env.DAD_SSO_SECRET;
+  process.env.DAD_SSO_SECRET = "test-secret";
+  const nutzer = { id: "u", email: "a@b.de", name: "Max", emailBestaetigt: true };
+  try {
+    const a = await dadJournalAdresse(nutzer, dadAttrappe({ sso: { ok: true, token: "t" }, uebergabe: { ok: true, code: "c1" }, schein: "s.1" }));
+    assert.deepEqual(a, { src: "https://dad-journal.de/app?einbettung=1&code=EMRE&z=s.1&uebergabe=c1", sso: true, direkt: true });
+    // Ohne Schein trotzdem direkt, einbettung=1 bleibt (sonst X-Frame-Options: DENY)
+    const b = await dadJournalAdresse(nutzer, dadAttrappe({ sso: { ok: true, token: "t" }, uebergabe: { ok: true, code: "c2" }, schein: null }));
+    assert.equal(b.src, "https://dad-journal.de/app?einbettung=1&code=EMRE&uebergabe=c2");
+    // Bestehendes DAD-Konto: einmal verknüpfen über den Partner-Weg
+    const c = await dadJournalAdresse(nutzer, dadAttrappe({ sso: { verknuepfen: true, email: "a@b.de" } }));
+    assert.equal(c.direkt, false);
+    assert.ok(c.src.startsWith(DAD_JOURNAL_URL + "?sso="));
+    // DAD nicht erreichbar: Partner-Weg statt Fehler
+    const kaputt = (async () => {
+      throw new Error("netz");
+    }) as unknown as typeof fetch;
+    const d = await dadJournalAdresse(nutzer, kaputt);
+    assert.equal(d.direkt, false);
+    assert.ok(d.src.startsWith(DAD_JOURNAL_URL + "?sso="));
+  } finally {
+    if (vorher === undefined) delete process.env.DAD_SSO_SECRET;
+    else process.env.DAD_SSO_SECRET = vorher;
+  }
+  assert.ok(dadAppAdresse("x", null).includes("einbettung=1"));
 });
 
 test("Bilddateien: Name je Trade, Endung nach Format, Pfade mit | in der CSV", () => {

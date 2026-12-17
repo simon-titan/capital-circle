@@ -794,3 +794,14 @@ Das klassische Journal v1 (`/archiv/klassisch`) bleibt reine Anzeige. Die Eintr�
 mit `|` in die Spalte `bilder`. Nur lokal per Skript erzeugt — der Admin-Export auf Vercel bleibt ohne Bilder (Antwort
 höchstens 4,5 MB, die Bilder sind ~16 MB). Die 23 Screenshots des klassischen Journals gibt es in R2 nicht (lagen bei
 Hetzner), dort steht `fehlt`.
+
+2026-12-17 (**DAD Journal immer als komplettes Journal**, Simon): Emre bekam in Chrome (Mac) im Rahmen „Verbindung
+abgelehnt“. Ursache liegt bei DAD: `/app` ohne `?einbettung=1` (und DADs Bot-/Fehlerseiten) senden `X-Frame-Options: DENY`.
+Der Rahmen zeigt jetzt **nicht mehr DADs Übersichtsseite** (`/capital-circle/journal` → `/plattform`), sondern **direkt die
+volle App**: Der Server meldet den Schüler bei DAD an (`partner-sso` mit unserem JWT → DAD-Token → `auth`/`uebergabe` →
+einmaliger Code) und setzt das iframe auf `/app?einbettung=1&code=EMRE&z=<Schein>&uebergabe=<code>` (`dadJournalAdresse` in
+`lib/dad-journal.ts`, jetzt `async`). Den Schein `z` holt der Server aus DADs Weiterleitung mit unserem Referrer.
+**`einbettung=1` nie weglassen.** Rückfall auf den alten Weg (`?sso=` über `/plattform`), wenn kein Token, DAD nicht antwortet
+(4 s) oder zur E-Mail schon ein DAD-Konto besteht (`verknuepfen`: einmal mit DAD-Passwort verknüpfen, danach direkt).
+Der Aufruf dauert ~2 s, deshalb steht das iframe hinter `Suspense` (`DadJournalFrame`/`DadJournalLaedt`). Da `/app` keinen
+Referrer prüft, lässt sich das Journal jetzt auch lokal testen.
