@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import jwt from "jsonwebtoken";
 import { dadJournalAdresse, dadSsoToken, DAD_JOURNAL_URL } from "../dad-journal";
-import { journalCsv, klassischCsv, ordnerName, type JournalExportTrade, type KlassischExportTrade } from "./export";
+import { bildDateiName, journalCsv, klassischCsv, ordnerName, type JournalExportTrade, type KlassischExportTrade } from "./export";
 
 const v2 = (over: Partial<JournalExportTrade> = {}): JournalExportTrade => ({
   id: "t1",
@@ -100,4 +100,22 @@ test("DAD-Adresse ohne Secret: normale Anmeldung", () => {
     sso: false,
   });
   if (vorher !== undefined) process.env.DAD_SSO_SECRET = vorher;
+});
+
+test("Bilddateien: Name je Trade, Endung nach Format, Pfade mit | in der CSV", () => {
+  assert.equal(bildDateiName("t1", 1, "image/png", "journal/u/t1/x.png"), "bilder/t1_1.png");
+  assert.equal(bildDateiName("t1", 2, "image/jpeg", "journal/u/t1/x"), "bilder/t1_2.jpg");
+  assert.equal(bildDateiName("t1", 1, null, "trading-journal/a/b.JPEG"), "bilder/t1_1.jpg");
+
+  const mitPfaden = journalCsv([v2()], new Map(), new Map([["t1", ["bilder/t1_1.png", "bilder/t1_2.png"]]]));
+  assert.match(mitPfaden, /,bilder\/t1_1\.png\|bilder\/t1_2\.png,/);
+  const mitAnzahl = journalCsv([v2()], new Map(), new Map([["t1", 2]]));
+  assert.match(mitAnzahl, /,2,/);
+
+  const k = { id: "k1", journal_id: "j1", trade_date: "2026-05-04", trade_time: null, asset: "NQ", direction: "long",
+    contracts: 1, entry_price: null, sl_ticks: 1, tp_ticks: 1, result_ticks: 1, result_dollar: 5, rr: null, strategy: "S",
+    session: null, order_type: null, emotion_before: null, emotion_after: null, notes: null,
+    screenshot_storage_key: "trading-journal/x/y.png" } satisfies KlassischExportTrade;
+  assert.match(klassischCsv([k], new Map(), new Map([["k1", "fehlt"]])), /,fehlt,/);
+  assert.match(klassischCsv([k], new Map(), new Map([["k1", "bilder/k1_1.png"]])), /,bilder\/k1_1\.png,/);
 });

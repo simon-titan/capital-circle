@@ -4,6 +4,7 @@ import {
   Badge,
   Box,
   HStack,
+  IconButton,
   Input,
   Link,
   LinkBox,
@@ -20,13 +21,14 @@ import {
   Thead,
   Tr,
 } from "@chakra-ui/react";
-import { NotebookPen } from "lucide-react";
+import { NotebookPen, Trash2 } from "lucide-react";
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { formatDate, formatMoney, formatPrice, formatTime, pnlColor } from "./format";
-import { ARCHIV } from "./pfade";
+import { TradeLoeschenDialog } from "./TradeLoeschenDialog";
 import type { JournalTradeRow } from "./types";
+import { ARCHIV } from "./pfade";
 
 /** Adresse der Detailansicht eines Trades. */
 export function tradeHref(id: string): string {
@@ -66,11 +68,14 @@ export function DirectionBadge({ direction }: { direction: "long" | "short" }) {
 
 /**
  * Trades als Tabelle (ab md) bzw. Karten (darunter). Jede Zeile öffnet die
- * Detailansicht des Trades. Seit 16.12.2026 nur lesend (Archiv) — kein
- * Löschen mehr.
+ * Detailansicht des Trades. In der vollen Liste (ohne `limit`) sitzt am
+ * Zeilenende zusätzlich der Mülleimer — in der kompakten Vorschau auf dem
+ * Dashboard nicht, dort wäre er zu nah an „mal eben reinschauen“.
  */
 export function TradesTable({ trades, limit }: { trades: JournalTradeRow[]; limit?: number }) {
   const router = useRouter();
+  const [zuLoeschen, setZuLoeschen] = useState<JournalTradeRow | null>(null);
+  const mitLoeschen = !limit;
   const [symbol, setSymbol] = useState("all");
   const [direction, setDirection] = useState("all");
   const [result, setResult] = useState<ResultFilter>("all");
@@ -93,6 +98,7 @@ export function TradesTable({ trades, limit }: { trades: JournalTradeRow[]; limi
   }, [trades, symbol, direction, result, date, limit]);
 
   const columns = ["Datum", "Zeit", "Symbol", "Richtung", "Kontr.", "Einstieg", "Ausstieg", "Netto-P&L", "Quelle"];
+  if (mitLoeschen) columns.push("");
 
   return (
     <Box>
@@ -207,6 +213,16 @@ export function TradesTable({ trades, limit }: { trades: JournalTradeRow[]; limi
                       {trade.source === "manual" ? "Manuell" : "Import"}
                     </Text>
                   </Td>
+                  {mitLoeschen ? (
+                    <Td {...cellSx} py={1} textAlign="right">
+                      <LoeschKnopf
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setZuLoeschen(trade);
+                        }}
+                      />
+                    </Td>
+                  ) : null}
                 </Tr>
               );
             })}
@@ -249,6 +265,11 @@ export function TradesTable({ trades, limit }: { trades: JournalTradeRow[]; limi
                 <MobileField label="Kontr." value={String(trade.qty)} />
                 <MobileField label="Einstieg" value={formatPrice(Number(trade.entry_price))} />
                 <MobileField label="Ausstieg" value={formatPrice(Number(trade.exit_price))} />
+                {mitLoeschen ? (
+                  <Box display="flex" justifyContent="flex-end" alignItems="end" position="relative" zIndex={1}>
+                    <LoeschKnopf onClick={() => setZuLoeschen(trade)} />
+                  </Box>
+                ) : null}
               </SimpleGrid>
             </LinkBox>
           );
@@ -261,6 +282,7 @@ export function TradesTable({ trades, limit }: { trades: JournalTradeRow[]; limi
         </Text>
       )}
 
+      {mitLoeschen ? <TradeLoeschenDialog trade={zuLoeschen} onClose={() => setZuLoeschen(null)} /> : null}
     </Box>
   );
 }
@@ -279,6 +301,20 @@ function NotizMarke() {
     >
       <NotebookPen size={13} strokeWidth={2} />
     </Box>
+  );
+}
+
+function LoeschKnopf({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
+  return (
+    <IconButton
+      aria-label="Trade löschen"
+      icon={<Trash2 size={15} strokeWidth={2} />}
+      size="sm"
+      variant="ghost"
+      color="var(--cc-text-3)"
+      _hover={{ color: "var(--cc-danger)", bg: "rgba(248, 113, 113, 0.1)" }}
+      onClick={onClick}
+    />
   );
 }
 

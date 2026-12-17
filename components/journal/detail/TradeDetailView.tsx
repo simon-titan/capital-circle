@@ -7,11 +7,14 @@ import {
   Grid,
   HStack,
   IconButton,
+  Input,
+  InputGroup,
+  InputRightElement,
   Stack,
   Text,
   useDisclosure,
 } from "@chakra-ui/react";
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -30,9 +33,10 @@ import { useJournal } from "../JournalProvider";
 import { JournalSkeleton } from "../JournalSkeleton";
 import { Panel } from "../Panel";
 import { SectionCard } from "../SectionCard";
-import { ARCHIV } from "../pfade";
+import { TradeLoeschenDialog } from "../TradeLoeschenDialog";
 import { DirectionBadge, tradeHref } from "../TradesTable";
 import type { JournalTradeRow } from "../types";
+import { ARCHIV } from "../pfade";
 import { TradeBilder } from "./TradeBilder";
 import { TradeNotizen } from "./TradeNotizen";
 
@@ -49,7 +53,7 @@ type ImportInfo = { file_name: string | null; created_at: string; timezone: stri
 export function TradeDetailView({ tradeId }: { tradeId: string }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
-  const { trades, loading } = useJournal();
+  const { trades, loading, replaceTrade } = useJournal();
 
   const ausProvider = trades.find((t) => t.id === tradeId) ?? null;
   const [einzeln, setEinzeln] = useState<JournalTradeRow | null>(null);
@@ -88,10 +92,17 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
     };
   }, [batchId, supabase]);
 
+  const [zuLoeschen, setZuLoeschen] = useState<JournalTradeRow | null>(null);
+
   // Nachbarn in der Reihenfolge der Trades-Liste (neueste zuerst).
   const index = trades.findIndex((t) => t.id === tradeId);
   const neuerer = index > 0 ? trades[index - 1] : null;
   const aelterer = index >= 0 && index < trades.length - 1 ? trades[index + 1] : null;
+
+  const aktualisiert = (row: JournalTradeRow) => {
+    replaceTrade(row);
+    if (!ausProvider) setEinzeln(row);
+  };
 
   if (!trade) {
     if (nichtGefunden) {
@@ -204,6 +215,14 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
                 </Text>
               </HStack>
             </Stack>
+            <IconButton
+              aria-label="Trade löschen"
+              icon={<Trash2 size={16} strokeWidth={2} />}
+              variant="ghost"
+              color="var(--cc-text-3)"
+              _hover={{ color: "var(--cc-danger)", bg: "rgba(248, 113, 113, 0.1)" }}
+              onClick={() => setZuLoeschen(trade)}
+            />
           </HStack>
         </Stack>
       </Panel>
@@ -221,7 +240,8 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
               farbe={pnlColor(punkte)}
             />
             <Kennzahl label="Brutto-P&L" wert={formatMoney(brutto)} farbe={pnlColor(brutto)} />
-            <Kennzahl label="Gebühren" wert={trade.fees === null ? "—" : formatMoney(Number(trade.fees))} />
+            {/* key: ändert sich der gespeicherte Wert, startet das Feld mit ihm neu. */}
+            <GebuehrenFeld key={`${trade.id}-${trade.fees ?? ""}`} trade={trade} onGespeichert={aktualisiert} />
             <Kennzahl label="Netto-P&L" wert={formatMoney(pnl)} farbe={pnlColor(pnl)} />
             <Kennzahl label="Punktwert" wert={`${formatPrice(Number(trade.point_value))} $`} />
           </Grid>
@@ -240,10 +260,15 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
       </Grid>
 
       <Grid templateColumns={{ base: "1fr", xl: "1fr 1fr" }} gap={{ base: 3, md: 4 }} alignItems="start">
-        <TradeNotizen notes={trade.notes} />
+        <TradeNotizen trade={trade} onGespeichert={aktualisiert} />
         <TradeBilder tradeId={trade.id} />
       </Grid>
 
+      <TradeLoeschenDialog
+        trade={zuLoeschen}
+        onClose={() => setZuLoeschen(null)}
+        onGeloescht={() => router.push(`${ARCHIV}/trades`)}
+      />
     </Stack>
   );
 }
@@ -263,6 +288,89 @@ function Kennzahl({ label, wert, farbe }: { label: string; wert: string; farbe?:
       <Text className="cc-num" fontSize="16px" color={farbe ?? "var(--cc-text)"} isTruncated>
         {wert}
       </Text>
+    </Stack>
+  );
+}
+
+/**
+ * Gebühren sind beim Import leer (der Orders-Export kennt sie nicht) — deshalb
+ * hier direkt nachtragbar. Gespeichert wird beim Verlassen des Felds oder mit
+ * Enter; `net_pnl` rechnet die Datenbank selbst neu.
+ */
+function GebuehrenFeld({
+  trade,
+  onGespeichert,
+}: {
+  trade: JournalTradeRow;
+  onGespeichert: (row: JournalTradeRow) => void;
+}) {
+  const gespeichert = trade.fees === null ? "" : String(Number(trade.fees)).replace(".", ",");
+  const [wert, setWert] = useState(gespeichert);
+  const [status, setStatus] = useState<"ruhe" | "speichert" | "fehler">("ruhe");
+
+  const speichern = async () => {
+    const roh = wert.trim().replace(/\s|\$/g, "").replace(",", ".");
+    if (roh === gespeichert.replace(",", ".")) return;
+    const fees = roh === "" ? null : Number(roh);
+    if (fees !== null && (!Number.isFinite(fees) || fees < 0)) {
+      setStatus("fehler");
+      return;
+    }
+    setStatus("speichert");
+    try {
+      const res = await fetch(`/api/journal/trades/${trade.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fees }),
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; trade?: JournalTradeRow } | null;
+      if (!res.ok || !json?.ok || !json.trade) {
+        setStatus("fehler");
+        return;
+      }
+      onGespeichert(json.trade);
+      setStatus("ruhe");
+    } catch {
+      setStatus("fehler");
+    }
+  };
+
+  return (
+    <Stack gap={1} minW={0}>
+      <Label>Gebühren</Label>
+      <InputGroup size="sm">
+        <Input
+          value={wert}
+          onChange={(e) => {
+            setWert(e.target.value);
+            if (status === "fehler") setStatus("ruhe");
+          }}
+          onBlur={() => void speichern()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          placeholder="—"
+          inputMode="decimal"
+          aria-label="Gebühren in Dollar"
+          className="cc-num"
+          fontSize="16px"
+          h="28px"
+          px={2}
+          bg="var(--j-panel-raised)"
+          borderColor={status === "fehler" ? "var(--cc-danger)" : "var(--j-line)"}
+          borderRadius="6px"
+          _hover={{ borderColor: "var(--j-line-strong)" }}
+          _focusVisible={{ borderColor: "var(--j-accent)", boxShadow: "0 0 0 1px var(--j-accent)" }}
+        />
+        <InputRightElement h="28px" pointerEvents="none" color="var(--cc-text-3)" fontSize="xs">
+          {status === "speichert" ? "…" : "$"}
+        </InputRightElement>
+      </InputGroup>
+      {status === "fehler" ? (
+        <Text fontSize="11px" color="var(--cc-danger)">
+          Bitte eine Zahl ≥ 0 eingeben.
+        </Text>
+      ) : null}
     </Stack>
   );
 }

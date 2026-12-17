@@ -783,3 +783,14 @@ Links `/trading-journal/{dashboard,tage,trades/…}` leiten ins Archiv (`next.co
 Standardkonto mehr an. **CSV-Export** (`lib/journal/export.ts`, Tests in `test:mails`): Schüler laden ihre eigene CSV im
 Archiv (`/api/journal/export?art=journal|klassisch`), Admins alles als ZIP mit einem Ordner je Schüler unter
 **`/admin/journal-export`** (Community → Journal-Export). Bilder stehen nur als Anzahl in der CSV.
+
+2026-12-17 (**Altes Journal wieder voll nutzbar, Export mit Bildern**, Emre): Die Sperre „nur lesen“ vom 16.12. ist
+zurückgenommen. Unter `/trading-journal/archiv` gehen wieder Eintragen, Import, Löschen, Notizen, Gebühren und Bilder
+(Komponenten und API-Routen von vor dem 16.12. zurückgeholt, Links zeigen auf `ARCHIV`). **DAD Journal bleibt unter
+`/trading-journal` im Vordergrund**; der Knopf „Altes Journal“ steht dort jetzt immer, nicht nur bei vorhandenen Trades.
+Das klassische Journal v1 (`/archiv/klassisch`) bleibt reine Anzeige. Die Einträge vom 16.12. zu „nur lesen“ gelten insoweit nicht mehr.
+**Export mit Bildern** für DAD: `ladeJournalExport(…, { mitBildDateien: true, fehlend })` legt je Bild einen Pfad
+`bilder/<trade_id>_<nr>.<endung>` an (`bildDateiName`, Endung nach echtem Format, nichts umgewandelt) und schreibt die Pfade
+mit `|` in die Spalte `bilder`. Nur lokal per Skript erzeugt — der Admin-Export auf Vercel bleibt ohne Bilder (Antwort
+höchstens 4,5 MB, die Bilder sind ~16 MB). Die 23 Screenshots des klassischen Journals gibt es in R2 nicht (lagen bei
+Hetzner), dort steht `fehlt`.
