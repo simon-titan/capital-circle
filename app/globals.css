@@ -1230,3 +1230,12 @@ html:has([data-funnel])::-webkit-scrollbar-thumb:hover {
     0 16px 40px rgba(0, 0, 0, 0.42),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
+
+/*
+ * DAD Journal (`/trading-journal`): Der Rahmen reicht bis 16 px vor die Fensterkante
+ * (`DadJournalRahmen`). Der übliche Abstand unter dem Inhalt (64 px) ließe die Seite sonst
+ * trotzdem ein Stück scrollen.
+ */
+[data-platform] main:has([data-dad-rahmen]) {
+  padding-bottom: 16px;
+}
