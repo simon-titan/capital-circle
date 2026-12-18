@@ -805,3 +805,13 @@ einmaliger Code) und setzt das iframe auf `/app?einbettung=1&code=EMRE&z=<Schein
 (4 s) oder zur E-Mail schon ein DAD-Konto besteht (`verknuepfen`: einmal mit DAD-Passwort verknüpfen, danach direkt).
 Der Aufruf dauert ~2 s, deshalb steht das iframe hinter `Suspense` (`DadJournalFrame`/`DadJournalLaedt`). Da `/app` keinen
 Referrer prüft, lässt sich das Journal jetzt auch lokal testen.
+
+2026-12-18 (**DAD Journal: Fensterhöhe und schnellerer Start**, Feedback DAD): Der Rahmen ist nicht mehr fest 900 px hoch,
+sondern reicht von seiner Oberkante bis 16 px vor die Fensterkante (gemessen in `DadJournalRahmen`, mindestens 520 px);
+`globals.css` nimmt dem `main` dort den unteren Abstand (`[data-dad-rahmen]`), damit die Seite selbst nicht scrollt.
+Das iframe steht **sofort** und zeigt auf unsere Route **`/trading-journal/dad`** (`app/(platform)/trading-journal/dad/route.ts`),
+die bei DAD anmeldet und per 307 auf die volle App weiterleitet — kein `Suspense` mehr auf der Seite. Die Route prüft den
+Journal-Zugang selbst (Layouts gelten für Route-Handler nicht). DADs Sitzungstoken (~30 Tage gültig) merkt sie sich im
+httpOnly-Cookie `cc_dad_sitzung` (Pfad der Route, an die User-ID gebunden, höchstens 7 Tage): ab dem zweiten Aufruf entfällt
+`partner-sso` (gemessen 0,7–2,5 s), es bleibt der Übergabe-Code (0,3–0,65 s). Lehnt DAD die gemerkte Sitzung ab, läuft die
+volle Anmeldung und das Cookie wird erneuert.

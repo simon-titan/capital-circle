@@ -51,7 +51,11 @@ export type DadNutzer = {
   emailBestaetigt: boolean;
 };
 
-export type DadAdresse = { src: string; sso: boolean; direkt: boolean };
+/**
+ * `sitzung`: DADs Sitzungstoken (gilt rund 30 Tage). Die Route merkt es sich im Cookie,
+ * damit der nächste Aufruf den langsamen `partner-sso`-Schritt (0,7–2,5 s) überspringt.
+ */
+export type DadAdresse = { src: string; sso: boolean; direkt: boolean; sitzung?: string };
 
 export function dadSsoToken(nutzer: DadNutzer, secret = process.env.DAD_SSO_SECRET?.trim()): string | null {
   if (!secret || !nutzer.email || !nutzer.emailBestaetigt) return null;
@@ -105,25 +109,49 @@ async function dadSchein(holen: Holen): Promise<string | null> {
   }
 }
 
+/** Ablauf (ms) aus DADs Sitzungstoken (`<base64url-JSON>.<Signatur>`, Feld `e`), sonst null. */
+export function dadSitzungAblauf(sitzung: string): number | null {
+  try {
+    const kopf = JSON.parse(Buffer.from(sitzung.split(".")[0] ?? "", "base64url").toString("utf8")) as { e?: unknown };
+    return typeof kopf.e === "number" && Number.isFinite(kopf.e) ? kopf.e : null;
+  } catch {
+    return null;
+  }
+}
+
+async function dadUebergabe(holen: Holen, sitzung: string): Promise<string | null> {
+  const d = await dadFunktion(holen, "auth", { action: "uebergabe", token: sitzung });
+  return d?.ok && typeof d.code === "string" ? d.code : null;
+}
+
 /**
  * iframe-Adresse: wenn möglich die volle App, schon angemeldet (`direkt`); sonst der
  * Partner-Weg mit `?sso=` bzw. ohne Token die normale DAD-Anmeldung.
+ * `gemerkt`: DAD-Sitzung aus dem letzten Aufruf — dann reicht der Übergabe-Code (~0,5 s).
+ * Lehnt DAD sie ab, läuft die volle Anmeldung.
  */
-export async function dadJournalAdresse(nutzer: DadNutzer, holen: Holen = fetch): Promise<DadAdresse> {
+export async function dadJournalAdresse(
+  nutzer: DadNutzer,
+  holen: Holen = fetch,
+  gemerkt: string | null = null,
+): Promise<DadAdresse> {
   const token = dadSsoToken(nutzer);
   if (!token) return { src: DAD_JOURNAL_URL, sso: false, direkt: false };
   const partnerWeg: DadAdresse = { src: `${DAD_JOURNAL_URL}?sso=${encodeURIComponent(token)}`, sso: true, direkt: false };
 
-  const [sitzung, z] = await Promise.all([
-    dadFunktion(holen, "partner-sso", { code: DAD_PARTNER_CODE, sso: token }),
-    dadSchein(holen),
-  ]);
+  const schein = dadSchein(holen);
+  if (gemerkt) {
+    const code = await dadUebergabe(holen, gemerkt);
+    if (code) return { src: dadAppAdresse(code, await schein), sso: true, direkt: true, sitzung: gemerkt };
+  }
+
+  const sitzung = await dadFunktion(holen, "partner-sso", { code: DAD_PARTNER_CODE, sso: token });
   // `verknuepfen`: Zur E-Mail gibt es schon ein DAD-Konto — das verknüpft der Schüler
   // einmal mit seinem DAD-Passwort auf DADs Plattform-Seite. Das Token ist dafür noch frisch.
   if (!sitzung?.ok || typeof sitzung.token !== "string") return partnerWeg;
 
-  const uebergabe = await dadFunktion(holen, "auth", { action: "uebergabe", token: sitzung.token });
-  if (!uebergabe?.ok || typeof uebergabe.code !== "string") return partnerWeg;
+  const code = await dadUebergabe(holen, sitzung.token);
+  if (!code) return partnerWeg;
 
-  return { src: dadAppAdresse(uebergabe.code, z), sso: true, direkt: true };
+  return { src: dadAppAdresse(code, await schein), sso: true, direkt: true, sitzung: sitzung.token };
 }

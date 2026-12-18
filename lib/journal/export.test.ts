@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import jwt from "jsonwebtoken";
-import { dadAppAdresse, dadJournalAdresse, dadSsoToken, DAD_JOURNAL_URL } from "../dad-journal";
+import { dadAppAdresse, dadJournalAdresse, dadSitzungAblauf, dadSsoToken, DAD_JOURNAL_URL } from "../dad-journal";
 import { bildDateiName, journalCsv, klassischCsv, ordnerName, type JournalExportTrade, type KlassischExportTrade } from "./export";
 
 const v2 = (over: Partial<JournalExportTrade> = {}): JournalExportTrade => ({
@@ -107,7 +107,12 @@ test("DAD-Adresse ohne Secret: normale Anmeldung", async () => {
 });
 
 /** Nachgebautes DAD: antwortet je Funktion mit dem gegebenen JSON. */
-function dadAttrappe(antworten: { sso?: unknown; uebergabe?: unknown; schein?: string | null }): typeof fetch {
+function dadAttrappe(antworten: {
+  sso?: unknown;
+  uebergabe?: unknown | ((token: string) => unknown);
+  schein?: string | null;
+  ssoVerboten?: boolean;
+}): typeof fetch {
   return (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
     if (u.endsWith("/capital-circle/journal")) {
@@ -115,13 +120,15 @@ function dadAttrappe(antworten: { sso?: unknown; uebergabe?: unknown; schein?: s
     }
     const body = JSON.parse(String(init?.body ?? "{}"));
     if (u.endsWith("/partner-sso")) {
+      assert.ok(!antworten.ssoVerboten, "gemerkte Sitzung: kein partner-sso");
       assert.equal(body.code, "EMRE");
       assert.ok(body.sso);
       return Response.json(antworten.sso ?? {});
     }
     if (u.endsWith("/auth")) {
       assert.equal(body.action, "uebergabe");
-      return Response.json(antworten.uebergabe ?? {});
+      const u2 = antworten.uebergabe;
+      return Response.json((typeof u2 === "function" ? u2(body.token) : u2) ?? {});
     }
     throw new Error("unerwartet: " + u);
   }) as typeof fetch;
@@ -133,7 +140,7 @@ test("DAD-Adresse: immer das komplette Journal, angemeldet über Übergabe-Code"
   const nutzer = { id: "u", email: "a@b.de", name: "Max", emailBestaetigt: true };
   try {
     const a = await dadJournalAdresse(nutzer, dadAttrappe({ sso: { ok: true, token: "t" }, uebergabe: { ok: true, code: "c1" }, schein: "s.1" }));
-    assert.deepEqual(a, { src: "https://dad-journal.de/app?einbettung=1&code=EMRE&z=s.1&uebergabe=c1", sso: true, direkt: true });
+    assert.deepEqual(a, { src: "https://dad-journal.de/app?einbettung=1&code=EMRE&z=s.1&uebergabe=c1", sso: true, direkt: true, sitzung: "t" });
     // Ohne Schein trotzdem direkt, einbettung=1 bleibt (sonst X-Frame-Options: DENY)
     const b = await dadJournalAdresse(nutzer, dadAttrappe({ sso: { ok: true, token: "t" }, uebergabe: { ok: true, code: "c2" }, schein: null }));
     assert.equal(b.src, "https://dad-journal.de/app?einbettung=1&code=EMRE&uebergabe=c2");
@@ -148,11 +155,29 @@ test("DAD-Adresse: immer das komplette Journal, angemeldet über Übergabe-Code"
     const d = await dadJournalAdresse(nutzer, kaputt);
     assert.equal(d.direkt, false);
     assert.ok(d.src.startsWith(DAD_JOURNAL_URL + "?sso="));
+    // Gemerkte Sitzung: nur Übergabe-Code, kein partner-sso
+    const e = await dadJournalAdresse(
+      nutzer,
+      dadAttrappe({ ssoVerboten: true, uebergabe: (t: string) => (t === "alt" ? { ok: true, code: "c3" } : {}), schein: "s.2" }),
+      "alt",
+    );
+    assert.deepEqual(e, { src: "https://dad-journal.de/app?einbettung=1&code=EMRE&z=s.2&uebergabe=c3", sso: true, direkt: true, sitzung: "alt" });
+    // Gemerkte Sitzung abgelehnt: volle Anmeldung, neue Sitzung
+    const f = await dadJournalAdresse(
+      nutzer,
+      dadAttrappe({ sso: { ok: true, token: "neu" }, uebergabe: (t: string) => (t === "neu" ? { ok: true, code: "c4" } : { error: "abgelaufen" }) }),
+      "alt",
+    );
+    assert.equal(f.sitzung, "neu");
+    assert.ok(f.src.endsWith("uebergabe=c4"));
   } finally {
     if (vorher === undefined) delete process.env.DAD_SSO_SECRET;
     else process.env.DAD_SSO_SECRET = vorher;
   }
   assert.ok(dadAppAdresse("x", null).includes("einbettung=1"));
+  const kopf = Buffer.from(JSON.stringify({ u: "x", e: 1800000000000 })).toString("base64url");
+  assert.equal(dadSitzungAblauf(`${kopf}.sig`), 1800000000000);
+  assert.equal(dadSitzungAblauf("kaputt"), null);
 });
 
 test("Bilddateien: Name je Trade, Endung nach Format, Pfade mit | in der CSV", () => {
